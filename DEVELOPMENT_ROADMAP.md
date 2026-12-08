@@ -1,7 +1,7 @@
 # IncidentForce — Development Roadmap
 
 **Version:** 1.0 (MVP / Hackathon)
-**Status:** Draft — pre-implementation
+**Status:** M1, M2, M3 Complete — M4+ Planned
 
 ---
 
@@ -9,9 +9,11 @@
 
 Prioritize a **functional end-to-end incident workflow** over many incomplete features. Each milestone is testable and ends with a git checkpoint. The MVP scenario (Payment Service DB failure → five agents → Relate graph → human approval → incident report) must be demonstrable by the final milestone.
 
+**M1, M2, M3 are complete and verified** (122/122 backend tests passing). The foundation is implemented and verified through automated tests. Production hardening and deployment remain part of M10. M4–M10 build on this foundation, progressing through the Agent Capability Registry, Website Monitoring Agent, dashboard redesign, AI integration, CLI/MCP integration, team collaboration, and final deployment.
+
 ---
 
-## Milestone M1 — Project Scaffold & Relate Spike
+## Milestone M1 — Relate Integration (COMPLETE)
 
 **Objective:** Set up repository structure, configure tooling, and validate Relate connectivity/persistence using the official `relate-db` SDK (the highest-risk dependency, now verified).
 
@@ -20,7 +22,6 @@ Prioritize a **functional end-to-end incident workflow** over many incomplete fe
 - `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `GRAPH_SCHEMA.md`, `AGENT_DESIGN.md`, `DEVELOPMENT_ROADMAP.md`, `TECHNICAL_DECISIONS.md` in place.
 - Python environment + FastAPI skeleton (no business logic yet).
 - Relate spike using `relate-db`: `pip install relate-db` (declared, not installed yet); `import relate`; `relate.connect("./test.rl")`; `db.execute()` create node + edge + read back; close process; reopen; verify persistence. Also verify `storage locked` behavior on second writer.
-- OpenRouter API key configured (env var); test a single LLM call.
 - `.gitignore`, `requirements.txt` (pinned, not yet installed), `README.md`.
 
 **Files/Modules Expected:**
@@ -30,7 +31,7 @@ Prioritize a **functional end-to-end incident workflow** over many incomplete fe
 - `scripts/relate_persistence_test.py` — real persistence test (create → close → reopen → verify)
 
 **Dependencies:**
-- Python 3.11+, FastAPI, uvicorn, httpx (OpenRouter), pytest, python-dotenv.
+- Python 3.11+, FastAPI, uvicorn, pytest, python-dotenv.
 - `relate-db` (declared in requirements.txt; installed during M1 spike).
 - Node.js, Vite, React, TypeScript.
 
@@ -38,7 +39,6 @@ Prioritize a **functional end-to-end incident workflow** over many incomplete fe
 - `GET /health` returns 200.
 - Relate persistence test passes: create node + edge → close process → reopen store → read same node/edge (persistence proven).
 - Second concurrent writer attempt returns `storage locked` (verified single-writer behavior).
-- OpenRouter test call returns a completion.
 - `pytest` collects and passes.
 
 **Risks:**
@@ -54,7 +54,7 @@ Prioritize a **functional end-to-end incident workflow** over many incomplete fe
 **Objective:** Implement operational persistence (SQLite) and incident ingestion/detection with duplicate detection.
 
 **Features:**
-- SQLite schema: incidents, audit_logs, approvals, api_keys, orchestration_state, idempotency_keys.
+- SQLite schema: services, incidents, alerts, incident_events, graph_sync_outbox, and idempotency_keys.
 - FastAPI endpoints: `POST /incidents`, `GET /incidents`, `GET /incidents/{id}`.
 - Incident fingerprint/hash for duplicate detection.
 - Simulated incident source (Payment Service DB failure event) creates an incident.
@@ -82,251 +82,161 @@ Prioritize a **functional end-to-end incident workflow** over many incomplete fe
 
 ---
 
-## Milestone M3 — Relate Graph Memory Integration
+## Milestone M3 — Agent Session Management (COMPLETE)
 
-**Objective:** Implement the `relate-db`-backed graph repository and write the core schema entities/edges; prove graph persistence + inspectability using the verified SDK.
+**Objective:** Implement generic session lifecycle management for all IncidentForce agents with validated transitions, append-only logs, and reporting.
 
 **Features:**
-- `RelateRepository` wrapper over `relate.connect()` + `db.execute()` (verified `relate-db` SDK).
-- Single connection, lock-guarded in event-loop thread (thread-bound Python connection).
-- Graph node/edge creation via Cypher for: Service, Incident, Alert, Deployment, Evidence, Root Cause, Resolution, Lesson, Agent.
-- Edge types: AFFECTS, DEPENDS_ON, CHANGED, TRIGGERED_BY, COLLECTED_BY, SUPPORTS, IDENTIFIED_BY, RECOMMENDED_BY, RESOLVES, LEARNED_FROM, SIMILAR_TO, APPLIES_TO, HAS_EVIDENCE, HAS_ROOT_CAUSE.
-- Graph traversal helpers (Cypher): service dependencies, incident evidence timeline, similar incidents, prior resolutions.
-- `MERGE`-based idempotent writes (fingerprint/id keys).
-- Persistence verified across restart; graph dump/export for judge inspection (`/graph/export` JSON endpoint + `relate` CLI).
-- Write-write conflict retry with bounded backoff.
+- Generic `AgentSession` and `AgentSessionLog` SQLAlchemy models with cascade configuration.
+- Validated state machine: `created → running → paused ↔ running → stopped | completed | failed` with terminal state protection.
+- Five supported agent types: `triage`, `investigation`, `rca`, `resolution`, `communication` — validated on creation.
+- FastAPI endpoints (11 routes): session creation, listing, retrieval, 6 lifecycle transitions (start, pause, resume, stop, complete, fail), session logs, and report generation.
+- Append-only `AgentSessionLog` entries with actor attribution stored in `log_metadata` (no schema migration required).
+- Session reports with timezone-safe duration calculation, log count, and typed `AgentSessionLogRead` event history.
+- Failure transition validation occurs **before** modifying `error_message` — invalid transitions leave no partial state.
+- SQLite-only persistence (M3 does not create a separate Relate connection, graph writer, or independent graph sync).
 
-**Files/Modules Expected:**
-- `backend/app/graph/client.py` (Relate connection management)
-- `backend/app/graph/schema.py` (node/edge type definitions, Cypher templates)
-- `backend/app/graph/repository.py` (graph write/read operations, conflict retry)
-- `backend/tests/test_graph.py`
-- `scripts/export_graph.py`
+**Files/Modules Implemented:**
+- `backend/app/models.py` — Added `AgentSession`, `AgentSessionLog`, `VALID_SESSION_STATUSES`, `SESSION_TRANSITIONS`, `TERMINAL_STATUSES`.
+- `backend/app/schemas.py` — Added `AgentSessionBase`, `AgentSessionCreate`, `AgentSessionRead`, `AgentSessionLogRead`, `AgentSessionReport`, `AGENT_TYPES`, `VALID_SESSION_STATUSES`.
+- `backend/app/services/session_service.py` — Core service: `create_session`, `get_session`, `list_sessions`, `start_session`, `pause_session`, `resume_session`, `stop_session`, `complete_session`, `fail_session`, `get_session_logs`, `get_session_report`, internal helpers (`_validate_transition`, `_transition_session`, `_add_log`, `_get_session_or_raise`).
+- `backend/app/api/sessions.py` — 11 FastAPI routes with `ErrorResponse` mapping.
+- `backend/tests/test_sessions.py` — 58 tests: model, service lifecycle, list/report, API, plus new targeted test classes for timezone-safe duration, failure transition validation, agent type validation, actor attribution, log retention, typed responses, report schema, existing lifecycle behavior.
+- `backend/app/main.py` — Updated lifespan docstring and session router inclusion.
+- `M3_REPORT.md` — Detailed milestone completion report.
 
-**Dependencies:** M2 complete. `relate-db` (installed in M1).
+**Dependencies:** M2 complete.
 
 **Tests & Acceptance Criteria:**
-- Create Service nodes + DEPENDS_ON edge; traverse and return dependent services via Cypher.
-- Create Incident + AFFECTS edges; retrieve affected services.
-- Graph persists across process restart (close → reopen → verify).
-- `scripts/export_graph.py` produces inspectable JSON.
-- Pytest: graph repository tests pass using real `relate-db` (no mock in production path).
-- Idempotent `MERGE` on re-ingestion does not duplicate nodes.
+- All 58 session tests pass.
+- All 122 total backend tests pass (M1 + M2 + M3).
+- Session lifecycle transitions validated; terminal states protected.
+- Agent type validation rejects unsupported types.
+- Failure transition validates before modifying state.
+- Actor attribution persisted in log metadata.
+- Logs append-only throughout session lifecycle.
+- API responses use typed `AgentSessionLogRead` schema.
+- Report schema uses `default_factory=list` for event_history.
+- No separate Relate connection or graph writer created.
 
-**Risks:** Relate API usage differs from proposal → `RelateRepository` adapter isolates impact; schema/Cypher adapted. Thread-bound connection respected.
+**Git Checkpoint:** `m3-agent-session-management` — tagged, green CI.
 
-**Git Checkpoint:** `m3-relate-graph-memory` — tagged, green CI.
+---
+## Milestone M4 — Agent Capability Registry
+
+**Objective:** Build a registry for defining, discovering, and managing agent capabilities.
+
+**Features:**
+- Declarative agent capability definitions.
+- Input/output schemas and execution contracts.
+- Required permissions and capability discovery.
+- Registry validation and agent registration.
+
+**Dependencies:** M3 complete.
+
+**Git Checkpoint:** `m4-agent-capability-registry`
 
 ---
 
-## Milestone M4 — Agent Orchestrator & Triage Agent
+## Milestone M5 — Website Monitoring Agent
 
-**Objective:** Implement the orchestration state machine and the first agent (Triage).
-
-**Features:**
-- Agent Orchestrator: incident lifecycle state machine, task ownership, asyncio agent execution, retry/backoff.
-- Triage Agent: classify incident, severity/priority, affected services; writes to Relate + SQLite.
-- Endpoint: `POST /incidents/{id}/triage`.
-- Agent status tracking (pending/running/completed/failed) in SQLite.
-
-**Files/Modules Expected:**
-- `backend/app/orchestrator/state_machine.py`
-- `backend/app/orchestrator/orchestrator.py`
-- `backend/app/agents/triage.py`
-- `backend/app/agents/base.py` (common Agent interface)
-- `backend/app/agents/llm.py` (OpenRouter client wrapper)
-- `backend/tests/test_triage.py`, `backend/tests/test_orchestrator.py`
-
-**Dependencies:** M3 complete. OpenRouter client.
-
-**Tests & Acceptance Criteria:**
-- Orchestrator advances incident through states correctly.
-- Triage produces severity/priority/affected services; writes Relate edges + SQLite record.
-- Failed Triage retries then marks failed without crashing orchestrator.
-- Pytest: orchestrator + triage tests pass.
-
-**Risks:** LLM output parsing variability — add output validator/fallback.
-
-**Git Checkpoint:** `m4-orchestrator-triage` — tagged, green CI.
-
----
-
-## Milestone M5 — Investigation & RCA Agents
-
-**Objective:** Implement evidence collection and root cause analysis agents.
+**Objective:** Build an agent that monitors websites and detects availability or performance issues.
 
 **Features:**
-- Investigation Agent: gather logs/metrics/alerts/deployments; build timeline; write Evidence nodes + timeline to Relate.
-- RCA Agent: correlate evidence + graph; identify root cause; confidence + supporting evidence; write Root Cause nodes.
-- Graph context retrieval: service dependencies, prior similar incidents.
-- Endpoint: `POST /incidents/{id}/investigate`, `POST /incidents/{id}/rca`.
-
-**Files/Modules Expected:**
-- `backend/app/agents/investigation.py`
-- `backend/app/agents/rca.py`
-- `backend/app/services/evidence.py` (simulated log/metric fetch)
-- `backend/tests/test_investigation.py`, `backend/tests/test_rca.py`
+- Website availability monitoring.
+- HTTP status and response-time checks.
+- Failure detection and incident creation.
+- Monitoring history and evidence collection.
+- Integration with Agent Session Management.
 
 **Dependencies:** M4 complete.
 
-**Tests & Acceptance Criteria:**
-- Investigation writes Evidence nodes + HAS_EVIDENCE edges.
-- RCA writes Root Cause node + SUPPORTS edges + confidence.
-- RCA traverses service dependency graph (blast radius).
-- Pytest: investigation + RCA tests pass.
-
-**Risks:** Evidence sources simulated; real log parsing deferred.
-
-**Git Checkpoint:** `m5-investigation-rca` — tagged, green CI.
+**Git Checkpoint:** `m5-website-monitoring-agent`
 
 ---
 
-## Milestone M6 — Resolution Agent & Human Approval Gate
+## Milestone M6 — Dashboard Redesign around Agents and Sessions
 
-**Objective:** Implement resolution recommendation with human approval gate.
+**Objective:** Redesign the dashboard around agents, their sessions, and operational activity.
 
 **Features:**
-- Resolution Agent: retrieve prior resolutions (similar incidents); recommend corrective actions; prepare recovery plan.
-- Human Approval UI endpoint: `POST /incidents/{id}/approve`, `POST /incidents/{id}/reject`.
-- Approval state stored in SQLite; Resolution execution blocked until approved.
-- Simulated recovery execution (no real infra changes).
-
-**Files/Modules Expected:**
-- `backend/app/agents/resolution.py`
-- `backend/app/api/approvals.py`
-- `backend/app/services/approval.py`
-- `backend/tests/test_resolution.py`, `backend/tests/test_approval.py`
+- Agent overview and status.
+- Session creation and lifecycle controls.
+- Session logs and reports.
+- Monitoring and incident visibility.
+- Agent and session activity history.
 
 **Dependencies:** M5 complete.
 
-**Tests & Acceptance Criteria:**
-- Resolution writes Resolution node (status=proposed) + RECOMMENDED_BY edge.
-- Approval endpoint transitions status to approved/rejected + audit log.
-- Execution blocked until approved; audit trail complete.
-- Pytest: resolution + approval tests pass.
-
-**Risks:** Concurrency between approval and execution — use idempotency keys + state checks.
-
-**Git Checkpoint:** `m6-resolution-approval` — tagged, green CI.
+**Git Checkpoint:** `m6-dashboard-redesign`
 
 ---
 
-## Milestone M7 — Communication Agent & Incident Report
+## Milestone M7 — OpenRouter AI Integration
 
-**Objective:** Implement final report generation and lessons learned storage.
+**Objective:** Integrate OpenRouter to provide AI-powered assistance and contextual reasoning.
 
 **Features:**
-- Communication Agent: query full incident subgraph from Relate; compose summary + technical report via LLM.
-- Write Lesson node + LEARNED_FROM edge; APPLIES_TO edges to services.
-- Store final report in SQLite; mark incident resolved.
-- Endpoint: `POST /incidents/{id}/report`, `GET /incidents/{id}/report`.
-
-**Files/Modules Expected:**
-- `backend/app/agents/communication.py`
-- `backend/app/api/reports.py`
-- `backend/app/services/report.py`
-- `backend/tests/test_communication.py`, `backend/tests/test_reports.py`
+- OpenRouter API integration.
+- Configurable model selection.
+- AI assistant interface.
+- Contextual incident and agent assistance.
+- Error handling and usage limits.
 
 **Dependencies:** M6 complete.
 
-**Tests & Acceptance Criteria:**
-- Report generated from graph data; contains timeline, root cause, resolution, lessons.
-- Lesson node persisted in Relate with LEARNED_FROM edge.
-- Incident marked resolved in SQLite + Relate.
-- Pytest: communication + report tests pass.
-
-**Risks:** LLM report quality — template fallback if generation fails.
-
-**Git Checkpoint:** `m7-communication-report` — tagged, green CI.
+**Git Checkpoint:** `m7-openrouter-ai`
 
 ---
 
-## Milestone M8 — Frontend Dashboard (MVP Views)
+## Milestone M8 — CLI and MCP Integration
 
-**Objective:** Build the enterprise incident response dashboard using Impeccable design guidance.
+**Objective:** Enable external tools and users to interact with IncidentForce through CLI and MCP.
 
 **Features:**
-- Incident overview (active/resolved counts, severity distribution).
-- Active and resolved incident lists with severity/status badges.
-- Agent activity and execution status per incident.
-- Investigation timeline view.
-- RCA view with evidence and confidence.
-- Resolution recommendations + human approval interface (approve/reject).
-- Historical incident search.
-- Graph knowledge visualization (Relate graph inspection).
-- Incident reports view.
+- Command-line interface.
+- MCP server integration.
+- Agent and session operations through supported tools.
+- Incident and monitoring information access.
 
-**Files/Modules Expected:**
-- `frontend/src/` (React + TS + Vite)
-- Pages/components: Dashboard, IncidentList, IncidentDetail, Timeline, RCA, Approval, GraphView, Reports.
-- API client layer calling FastAPI backend.
-- Impeccable-informed design tokens/layout.
+**Dependencies:** M7 complete.
 
-**Dependencies:** M7 complete (backend API ready). Impeccable skill invoked for design.
-
-**Tests & Acceptance Criteria:**
-- Frontend builds (`npm run build`) without errors.
-- Dashboard lists incidents fetched from backend.
-- Approval UI calls backend approve/reject endpoints.
-- Graph view renders Relate nodes/edges.
-- Frontend tests (Vitest/RTL) pass on core components.
-
-**Risks:** Graph visualization complexity — use a lightweight library (React Flow / cytoscape / vis-network) or simple SVG; keep scope small for hackathon.
-
-**Git Checkpoint:** `m8-frontend-dashboard` — tagged, green CI.
+**Git Checkpoint:** `m8-cli-mcp-integration`
 
 ---
 
-## Milestone M9 — MVP Demo Scenario & E2E Validation
+## Milestone M9 — Team Collaboration, Permissions, Reports and Notifications
 
-**Objective:** Run the complete simulated e-commerce incident end-to-end and validate all success criteria.
+**Objective:** Support collaborative incident response with access control and operational visibility.
 
 **Features:**
-- Simulated e-commerce environment: Payment Service DB failure, Orders Service depends on Payment, recent deployment as evidence.
-- Run full pipeline: detection → triage → investigation → RCA → resolution → human approval → simulated recovery → communication → report → lessons in Relate.
-- Verify Relate graph is connected and inspectable (incident → services → deployment → evidence → root cause → resolution → lesson).
-- Verify graph persists across backend restart.
-- Demo script + recorded walkthrough.
-
-**Files/Modules Expected:**
-- `scripts/run_mvp_demo.py` (orchestrates the full scenario)
-- `scripts/simulate_ecommerce.py` (simulated Payment/Orders services + deployment)
-- `DEMO.md` (demo steps and success criteria)
-- E2E test: `backend/tests/test_e2e_mvp.py`
+- Multiple users and team collaboration.
+- Role-based permissions.
+- Approval and access controls.
+- Reports and incident history.
+- Notifications and activity tracking.
 
 **Dependencies:** M8 complete.
 
-**Tests & Acceptance Criteria:**
-- All five agents execute and collaborate via shared graph context.
-- Relate contains connected nodes/edges for the full scenario.
-- RCA identifies a plausible root cause with evidence + confidence.
-- Human approval gate blocks execution until approved.
-- Final incident report generated; Lesson stored in Relate.
-- Graph survives backend restart.
-- Judges can inspect the stored graph.
-
-**Risks:** LLM nondeterminism may vary root cause — acceptable as long as evidence-based and explained.
-
-**Git Checkpoint:** `m9-mvp-demo-complete` — tagged, green CI. **Final hackathon milestone.**
+**Git Checkpoint:** `m9-team-collaboration`
 
 ---
 
-## Milestone M10 — Hardening & Polish (Post-MVP, Optional)
+## Milestone M10 — Final Testing, Security and Deployment
 
-**Objective:** Reliability, security, and production-readiness improvements.
+**Objective:** Complete testing, security hardening, and deployment preparation.
 
 **Features:**
-- Circuit breaker + rate-limit handling for OpenRouter.
-- Retry with jitter across all LLM calls.
-- API auth enforcement (API keys) on all endpoints.
-- Expanded audit logging.
-- Frontend polish (Impeccable refine pass).
-- Additional tests; performance baseline.
+- End-to-end testing.
+- Reliability and performance improvements.
+- Security hardening.
+- Error handling and recovery verification.
+- Deployment configuration.
+- Final documentation and demo preparation.
 
 **Dependencies:** M9 complete.
 
-**Git Checkpoint:** `m10-hardening` — optional.
-
+**Git Checkpoint:** `m10-final-deployment`
 ---
 
 ## Git Strategy

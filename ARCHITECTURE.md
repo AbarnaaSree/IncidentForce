@@ -10,9 +10,10 @@
 | Layer | Technology | Purpose |
 |---|---|---|
 | Backend API | Python + FastAPI | Incident ingestion, orchestration, agent execution, approval gateway |
+| Session Management | FastAPI + SQLAlchemy (M3) | Generic agent session lifecycle, validated transitions, append-only logs, reports |
 | Graph memory | Relate (`relate-db` Python package, v1.5.0) | Persistent, connected graph; Cypher 25 via `db.execute(cypher, parameters)`; single `.rl` file |
 | AI model access | OpenRouter (free model) | LLM inference for all agents |
-| Application DB | SQLite + SQLAlchemy 2.x | Operational source of truth: incidents, audit events, graph sync outbox, idempotency keys, service registry |
+| Application DB | SQLite + SQLAlchemy 2.x | Operational source of truth: services, incidents, alerts, incident events, agent sessions, session logs, graph sync outbox, idempotency keys |
 | Frontend | React + TypeScript + Vite | Enterprise incident response dashboard |
 | Testing | Pytest + frontend tools | Backend unit/integration tests; frontend component/E2E tests |
 | Version control | Git + GitHub | Source control and CI |
@@ -57,6 +58,7 @@ flowchart TD
 
     subgraph API["Backend — FastAPI (Python)"]
         INGEST[Incident Ingestion & Detection]
+        SESSIONS[Agent Session Management]
         ORCH[Agent Orchestrator]
         AUTH[Auth & API Gateway]
         AUDIT[Audit Log]
@@ -91,6 +93,8 @@ flowchart TD
     ORCH --> RESOLVE
     ORCH --> COMM
 
+    API --> SESSIONS
+
     TRIAGE --> RELATE
     INVEST --> RELATE
     RCA --> RELATE
@@ -102,6 +106,8 @@ flowchart TD
     RCA --> SQLITE
     RESOLVE --> SQLITE
     COMM --> SQLITE
+
+    SESSIONS --> SQLITE
 
     TRIAGE --> OR
     INVEST --> OR
@@ -128,8 +134,10 @@ flowchart TD
     linkStyle default stroke-width:2px
     style RELATE fill:#e1f5e1,stroke:#2e7d32,stroke-width:3px
     style SQLITE fill:#e3f2fd,stroke:#1565c0,stroke-width:3px
+    style SESSIONS fill:#fff3e0,stroke:#ef6c00,stroke-width:3px
 ```
 
+> **Implementation status:** M1–M3 are implemented. The orchestrator, specialized agent execution, authentication, approval gateway, and OpenRouter integration shown below represent planned architecture components unless explicitly identified as implemented.
 ---
 
 ## 4. Component Responsibilities
@@ -139,6 +147,15 @@ flowchart TD
 - Runs duplicate-incident detection (fingerprint on source + signature).
 - Creates incident record in SQLite and incident node in Relate.
 - Emits an `incident.created` event to the orchestrator.
+
+### Agent Session Management (M3)
+- Provides generic session lifecycle infrastructure for five planned agent types (triage, investigation, RCA, resolution, communication). This milestone implements session management, not specialized agent execution.
+- Validated state machine: `created → running → paused ↔ running → stopped | completed | failed` with terminal state protection.
+- FastAPI endpoints: `POST /api/v1/sessions`, `GET /api/v1/sessions`, `GET /api/v1/sessions/{id}`, `POST /api/v1/sessions/{id}/start|pause|resume|stop|complete|fail`, `GET /api/v1/sessions/{id}/logs`, `GET /api/v1/sessions/{id}/report`.
+- Append-only `AgentSessionLog` with actor attribution stored in `log_metadata`.
+- Session reports with timezone-safe duration, log count, and typed event history.
+- Failure transition validation before modifying session state.
+- SQLite-only persistence — does not create a separate Relate connection, graph writer, or independent graph sync.
 
 ### Agent Orchestrator
 - Owns the incident lifecycle state machine.

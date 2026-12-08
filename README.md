@@ -34,18 +34,20 @@ IncidentForce solves this by:
 | Feature | Description | Status |
 |---|---|---|
 | Incident ingestion & detection | Accept simulated alerts/events; create incident records with duplicate detection. | **Implemented (M2)** |
-| Triage Agent | Classify incident, set severity/priority, identify affected services. | Planned (M4) |
-| Investigation Agent | Gather logs/metrics/alerts/deployments; build evidence timeline. | Planned (M5) |
-| Root Cause Analysis Agent | Correlate evidence + graph relationships; identify likely root cause with confidence. | Planned (M5) |
-| Resolution Agent | Retrieve prior resolutions; recommend corrective actions; prepare recovery plan. | Planned (M6) |
-| Human Approval Gate | Require explicit approval before sensitive recovery actions. | Planned (M6) |
-| Communication Agent | Generate summaries, status updates, technical reports. | Planned (M7) |
+| Agent Session Management | Generic session lifecycle for all agents (triage, investigation, RCA, resolution, communication). Validated transitions, append-only logs, reports, actor attribution. | **Implemented (M3)** |
+| Triage Agent | Classify incident, set severity/priority, identify affected services. | Planned |
+| Investigation Agent | Gather logs/metrics/alerts/deployments; build evidence timeline. | Planned |
+| Root Cause Analysis Agent | Correlate evidence + graph relationships; identify likely root cause with confidence. | Planned |
+| Resolution Agent | Recommend and execute safe recovery actions with approval gates. | Planned |
+| Human approval gate | Require explicit approval before sensitive recovery actions. | Planned |
+| Communication Agent | Generate summaries, status updates, technical reports. | Planned |
 | Relate Graph Memory | Persistent, connected graph of incidents, services, deployments, evidence, root causes, resolutions, lessons. | **Implemented (M1)** |
 | Dedicated graph-writer thread | Serialized background thread owning the single thread-bound Relate connection; API threads submit graph-sync work via a queue/Future, avoiding WrongThread. | **Implemented (M2)** |
-| SQLite Application DB | Structured incident records, audit logs, approval state, GraphSyncOutbox for SQLite→Relate synchronization. | **Implemented (M2)** |
+| SQLite Application DB | Structured incident records, services, alerts, incident events, GraphSyncOutbox, idempotency keys, and agent sessions.| **Implemented (M2)** |
 | FastAPI API endpoints | POST/GET/PATCH incident endpoints with lifecycle transitions and duplicate detection (201/200 semantics). | **Implemented (M2)** |
-| OpenRouter AI access | LLM calls via OpenRouter using a free model. | Planned (M4+) |
-| Frontend dashboard | Enterprise incident response UI (React + TypeScript + Vite). | Planned (M8) |
+| Session API endpoints | POST/GET session lifecycle, logs, and report endpoints with validated transitions. | **Implemented (M3)** |
+| OpenRouter AI access | LLM calls via OpenRouter using a free model. | Planned (M7) |
+| Frontend dashboard | Enterprise incident response UI (React + TypeScript + Vite). | Planned (M6) |
 | Knowledge accumulation | Lessons learned and resolutions stored in Relate across incidents. | Planned (M7) |
 
 ### Implemented Today
@@ -56,7 +58,7 @@ IncidentForce solves this by:
   - Graph querying and traversal (e.g., Incident → AFFECTS → Service, Evidence → SUPPORTS → Incident).
   - Idempotent writes using `MERGE` (no duplicate entities on re-ingestion).
   - Independent graph inspection via the Python API (`inspect_graph.py`).
-  - 7/7 pytest tests passing (`test_relate_connection.py`, `test_relate_persistence.py`).
+  - **7/7 pytest tests passing** (`test_relate_connection.py`, `test_relate_persistence.py`).
 - **M2 — SQLite application layer & incident ingestion.**
   - SQLite application DB: incidents, services, incident events, GraphSyncOutbox, idempotency keys.
   - FastAPI API endpoints: `POST /api/v1/incidents`, `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}`, `GET /api/v1/incidents/{id}/events`, `PATCH /api/v1/incidents/{id}/status`.
@@ -66,18 +68,32 @@ IncidentForce solves this by:
   - GraphSyncOutbox for reliable SQLite → Relate synchronization (create_node, create_edge, create_alert).
   - Dedicated graph-writer thread owning the single thread-bound Relate connection; API threads submit graph-sync work via a queue/Future, avoiding WrongThread errors.
   - FastAPI lifespan starts/stops the graph writer and recovers pending outbox events on startup.
-  - 64/64 pytest tests passing (M1 + M2).
+  - **64/64 pytest tests passing** (M1 + M2).
   - MVP scenario script: `python backend/scripts/run_mvp_scenario.py` — all 13 steps pass.
+- **M3 — Agent Session Management.**
+  - Generic session lifecycle for all five agent types (triage, investigation, RCA, resolution, communication).
+  - Validated state machine: `created → running → paused/resume → stopped/completed/failed` with terminal state protection.
+  - FastAPI endpoints: `POST /api/v1/sessions`, `GET /api/v1/sessions`, `GET /api/v1/sessions/{id}`, `POST /api/v1/sessions/{id}/start|pause|resume|stop|complete|fail`, `GET /api/v1/sessions/{id}/logs`, `GET /api/v1/sessions/{id}/report`.
+  - Append-only session logs with actor attribution stored in `log_metadata`.
+  - Session reports with timezone-safe duration calculation, log count, and typed event history.
+  - Agent type validation against supported types.
+  - Failure transition validation before modifying session state.
+  - SQLite-only persistence (no separate Relate connection or graph writer).
+  - **58/58 dedicated session tests passing** (34 original + 24 new targeted tests).
+  - **122/122 total backend tests passing** (M1 + M2 + M3).
 
 ### Not Yet Implemented
 
-The following are **planned, not built**. Do not assume they exist:
+The following capabilities are planned and have not yet been implemented:
 
-- Five AI agents (Triage, Investigation, RCA, Resolution, Communication)
-- Agent orchestrator and lifecycle state machine
-- OpenRouter / LLM integration
-- Frontend dashboard (React + TypeScript + Vite)
-- Human approval interface
+- Specialized AI agent execution (Triage, Investigation, RCA, Resolution, Communication).
+- Agent Capability Registry.
+- Website Monitoring Agent.
+- OpenRouter AI integration.
+- Frontend dashboard redesign.
+- CLI and MCP integration.
+- Team collaboration, permissions, reports and notifications.
+- End-to-end deployment and production hardening.
 
 ---
 
@@ -208,7 +224,7 @@ flowchart TD
 | | SQLite | Relate |
 |---|---|---|
 | **Purpose** | Operational source of truth | Semantic knowledge graph |
-| **Stores** | Incident CRUD, severity/status, audit logs, approval state, API auth, orchestration state, idempotency keys | Nodes and edges: incidents, services, deployments, evidence, root causes, resolutions, lessons |
+| **Stores** | Incident records, services, alerts, incident events, GraphSyncOutbox, idempotency keys, agent sessions, session logs, and session lifecycle data. | Nodes and edges: incidents, services, deployments, evidence, root causes, resolutions, lessons |
 | **Optimized for** | Transactional reads/writes, structured queries | Graph traversal (dependency chains, evidence→cause chains, similar-incident lookup) |
 | **Answers** | "What is the status of incident X?" | "What services does this incident affect? What evidence supports the root cause? What similar incidents were resolved how?" |
 
@@ -386,16 +402,30 @@ graph TD
 - `backend/scripts/run_mvp_scenario.py` — M2 MVP demonstration script.
 - `backend/requirements.txt` — Pinned dependencies.
 
-### Future Milestones (Planned, Not Built)
+### ✅ M3 — Agent Session Management (COMPLETE)
 
-- **M3:** Agent Session Management (Upcoming)
-- **M4:** Agent Capability Registry
-- **M5:** Website Monitoring Agent
-- **M6:** Dashboard redesign around Agents and Sessions
-- **M7:** OpenRouter AI Integration
-- **M8:** CLI and MCP Integration
-- **M9:** Team Collaboration, Permissions, Reports and Notifications
-- **M10:** Final Testing, Security and Deployment
+**Objective:** Implement generic session lifecycle management for all IncidentForce agents with validated transitions, append-only logs, and reporting.
+
+**Verified results:**
+- Generic `AgentSession` and `AgentSessionLog` SQLAlchemy models with cascade configuration.
+- Validated state machine: `created → running → paused ↔ running → stopped | completed | failed` with terminal state protection (`stopped`, `completed`, `failed` are terminal).
+- Five supported agent types: `triage`, `investigation`, `rca`, `resolution`, `communication` — validated on creation.
+- FastAPI endpoints (11 routes): session creation, listing, retrieval, 6 lifecycle transitions, session logs, and report generation.
+- Append-only `AgentSessionLog` entries with actor attribution stored in `log_metadata` (no schema migration required).
+- Session reports with timezone-safe duration calculation, log count, and typed `AgentSessionLogRead` event history.
+- Failure transition validation occurs **before** modifying `error_message` — invalid transitions leave no partial state.
+- SQLite-only persistence (M3 does not create a separate Relate connection, graph writer, or independent graph sync).
+- **58/58 dedicated session tests passing** (34 original + 24 new targeted tests covering duration, validation, actor attribution, retention, typed responses).
+- **122/122 total backend tests passing** (M1 + M2 + M3).
+
+**Files implemented:**
+- `backend/app/models.py` — Added `AgentSession`, `AgentSessionLog`, `VALID_SESSION_STATUSES`, `SESSION_TRANSITIONS`, `TERMINAL_STATUSES`.
+- `backend/app/schemas.py` — Added `AgentSessionBase`, `AgentSessionCreate`, `AgentSessionRead`, `AgentSessionLogRead`, `AgentSessionReport`, `AGENT_TYPES`, `VALID_SESSION_STATUSES`.
+- `backend/app/services/session_service.py` — Core service: `create_session`, `get_session`, `list_sessions`, `start_session`, `pause_session`, `resume_session`, `stop_session`, `complete_session`, `fail_session`, `get_session_logs`, `get_session_report`, internal helpers (`_validate_transition`, `_transition_session`, `_add_log`, `_get_session_or_raise`).
+- `backend/app/api/sessions.py` — 11 FastAPI routes with `ErrorResponse` mapping.
+- `backend/tests/test_sessions.py` — 58 tests: model, service lifecycle, list/report, API, plus new targeted test classes for timezone-safe duration, failure transition validation, agent type validation, actor attribution, log retention, typed responses, report schema, existing lifecycle behavior.
+- `backend/app/main.py` — Updated lifespan docstring and session router inclusion.
+- `M3_REPORT.md` — Detailed milestone completion report.
 
 ---
 
@@ -519,7 +549,7 @@ MERGE count after 2 writes: 1 (expected 1)
 pytest backend/tests/ -v
 ```
 
-**Expected output:** 64/64 tests pass (M1 Relate + M2 SQLite/ingestion/graph sync).
+**Expected output:** 122/122 tests pass (M1 Relate + M2 SQLite/ingestion/graph sync + M3 Session Management).
 
 ### Run the M2 MVP scenario
 
@@ -653,16 +683,16 @@ RETURN i
 
 | Milestone | Objective | Status |
 |---|---|---|
-| M1 | Project scaffold & Relate spike | ✅ Complete |
-| M2 | SQLite application layer & ingestion | ✅ Complete |
-| M3 | Agent Session Management | Upcoming |
+| M1 | Relate Integration | Complete |
+| M2 | SQLite Application Layer & Incident Ingestion | Complete |
+| M3 | Agent Session Management | Complete |
 | M4 | Agent Capability Registry | Planned |
 | M5 | Website Monitoring Agent | Planned |
-| M6 | Dashboard redesign around Agents and Sessions | Planned |
+| M6 | Dashboard Redesign around Agents and Sessions | Planned |
 | M7 | OpenRouter AI Integration | Planned |
 | M8 | CLI and MCP Integration | Planned |
 | M9 | Team Collaboration, Permissions, Reports and Notifications | Planned |
-| M10 | Final Testing, Security and Deployment | Optional |
+| M10 | Final Testing, Security and Deployment | Planned |
 
 See `DEVELOPMENT_ROADMAP.md` for detailed milestone specifications, acceptance criteria, and git checkpoint strategy.
 

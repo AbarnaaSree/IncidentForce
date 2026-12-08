@@ -156,12 +156,12 @@ The demonstration must **visibly prove** that Relate is being used as persistent
 
 | Component | Technology | Status |
 |---|---|---|
-| Backend API | Python + FastAPI | ✅ M2 Complete |
-| Graph memory | Relate (`relate-db` v1.5.0) | ✅ M1 Complete |
-| AI model access | OpenRouter (free model) | ⬜ M4+ Planned |
-| Application DB | SQLite | ✅ M2 Complete |
-| Frontend | React + TypeScript + Vite | ⬜ M8 Planned |
-| Testing | Pytest + frontend tools | ✅ M1/M2 Complete |
+| Backend API | Python + FastAPI | ✅ M2/M3 Complete |
+| Session Management | FastAPI + SQLAlchemy (M3) | ✅ M3 Complete |
+| AI model access | OpenRouter (free model) | ⬜ M7 Planned |
+| Application DB | SQLite | ✅ M2/M3 Complete |
+| Frontend | React + TypeScript + Vite | ⬜ M6 Planned |
+| Testing | Pytest + frontend tools | ✅ M1/M2/M3 Complete |
 | Version control | Git + GitHub | ✅ Complete |
 
 **Relate SDK:** `relate-db` v1.5.0 verified against official documentation at https://relatedb.ai/docs. API: `relate.connect(path)`, `db.execute(cypher, parameters)`.

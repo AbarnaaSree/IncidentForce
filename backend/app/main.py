@@ -1,6 +1,7 @@
 """IncidentForce FastAPI application.
 
 M2: SQLite Application Layer & Incident Ingestion.
+M3: Agent Session Management.
 
 Endpoints:
 - GET     /health
@@ -9,6 +10,17 @@ Endpoints:
 - GET     /api/v1/incidents/{incident_id}
 - GET     /api/v1/incidents/{incident_id}/events
 - PATCH   /api/v1/incidents/{incident_id}/status
+- POST    /api/v1/sessions
+- GET     /api/v1/sessions
+- GET     /api/v1/sessions/{session_id}
+- POST    /api/v1/sessions/{session_id}/start
+- POST    /api/v1/sessions/{session_id}/pause
+- POST    /api/v1/sessions/{session_id}/resume
+- POST    /api/v1/sessions/{session_id}/stop
+- POST    /api/v1/sessions/{session_id}/complete
+- POST    /api/v1/sessions/{session_id}/fail
+- GET     /api/v1/sessions/{session_id}/logs
+- GET     /api/v1/sessions/{session_id}/report
 
 Relate graph memory is managed by the M1 RelateClient singleton,
 accessed through backend/app/graph/manager.py.
@@ -23,6 +35,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from .api import incidents as incidents_router
+from .api import sessions as sessions_router
 from .database import create_db_and_tables, engine, SessionLocal
 from .graph.manager import close_relate, ensure_relate_connected, is_relate_ready
 from .models import Incident, Service
@@ -120,6 +133,7 @@ app = FastAPI(
 )
 
 app.include_router(incidents_router.router, prefix="/api/v1")
+app.include_router(sessions_router.router, prefix="/api/v1")
 
 
 @app.get("/health")

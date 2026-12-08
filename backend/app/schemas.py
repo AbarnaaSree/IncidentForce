@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class ServiceBase(BaseModel):
@@ -93,3 +93,94 @@ class ErrorResponse(BaseModel):
     code: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# ---------------------------------------------------------------------------
+# M3: Agent Session Schemas
+# ---------------------------------------------------------------------------
+
+VALID_SESSION_STATUSES = ("created", "running", "paused", "stopped", "completed", "failed")
+
+AGENT_TYPES = ("triage", "investigation", "rca", "resolution", "communication")
+
+
+class AgentSessionBase(BaseModel):
+    agent_type: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=256)
+    description: Optional[str] = Field(default=None, max_length=1024)
+    incident_id: Optional[str] = Field(default=None, max_length=64)
+    input_data: Optional[dict[str, Any]] = Field(default=None)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentSessionCreate(AgentSessionBase):
+    pass
+
+
+class AgentSessionRead(AgentSessionBase):
+    id: str
+    status: str
+    error_message: Optional[str] = None
+    created_at: datetime
+    started_at: Optional[datetime] = None
+    paused_at: Optional[datetime] = None
+    resumed_at: Optional[datetime] = None
+    stopped_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    failed_at: Optional[datetime] = None
+    updated_at: datetime
+    result_data: Optional[dict[str, Any]] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentSessionLogRead(BaseModel):
+    id: str
+    session_id: str
+    event_type: str
+    message: str
+    log_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
+    timestamp: datetime
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    @field_serializer("log_metadata")
+    def _serialize_metadata(self, v):
+        if v is None:
+            return None
+        if isinstance(v, dict):
+            return dict(v)
+        return v
+
+
+class AgentSessionReport(BaseModel):
+    id: str
+    agent_type: str
+    name: str
+    description: Optional[str] = None
+    status: str
+    incident_id: Optional[str] = None
+    created_at: datetime
+    started_at: Optional[datetime] = None
+    paused_at: Optional[datetime] = None
+    resumed_at: Optional[datetime] = None
+    stopped_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    failed_at: Optional[datetime] = None
+    updated_at: datetime
+    input_data: Optional[dict[str, Any]] = None
+    result_data: Optional[dict[str, Any]] = None
+    error_message: Optional[str] = None
+    total_duration_seconds: Optional[float] = None
+    log_count: int = 0
+    event_history: list[AgentSessionLogRead] = Field(default_factory=list)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SessionTransition(BaseModel):
+    """Request body for session lifecycle transitions.
+
+    No body fields are required; the transition type is in the URL path.
+    """
