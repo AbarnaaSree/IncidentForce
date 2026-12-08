@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from .api import capabilities as capabilities_router
 from .api import incidents as incidents_router
 from .api import sessions as sessions_router
 from .database import create_db_and_tables, engine, SessionLocal
@@ -134,6 +135,7 @@ app = FastAPI(
 
 app.include_router(incidents_router.router, prefix="/api/v1")
 app.include_router(sessions_router.router, prefix="/api/v1")
+app.include_router(capabilities_router.router, prefix="/api/v1")
 
 
 @app.get("/health")

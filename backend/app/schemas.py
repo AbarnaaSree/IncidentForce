@@ -11,6 +11,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
+from .registry import AGENT_TYPES  # noqa: F401  (compatibility re-export)
+
 
 class ServiceBase(BaseModel):
     id: str
@@ -101,8 +103,6 @@ class ErrorResponse(BaseModel):
 
 VALID_SESSION_STATUSES = ("created", "running", "paused", "stopped", "completed", "failed")
 
-AGENT_TYPES = ("triage", "investigation", "rca", "resolution", "communication")
-
 
 class AgentSessionBase(BaseModel):
     agent_type: str = Field(..., min_length=1, max_length=64)
@@ -184,3 +184,45 @@ class SessionTransition(BaseModel):
 
     No body fields are required; the transition type is in the URL path.
     """
+
+# ---------------------------------------------------------------------------
+# M4: Capability Registry Schemas
+# ---------------------------------------------------------------------------
+
+class AgentTypeRead(BaseModel):
+    type: str
+    name: str
+    description: str
+    capabilities: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class CapabilityRead(BaseModel):
+    id: str
+    name: str
+    description: str
+    agent_type: str
+    version: str
+    input_schema: dict[str, Any]
+    output_schema: dict[str, Any]
+    required_permissions: list[str] = Field(default_factory=list)
+    enabled: bool = True
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class CapabilityValidationRequest(BaseModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class CapabilityValidationResult(BaseModel):
+    valid: bool
+    errors: list[str] = Field(default_factory=list)
+
+
+class PermissionValidationRequest(BaseModel):
+    granted: list[str] = Field(default_factory=list)
+
+
+class PermissionValidationResult(BaseModel):
+    missing: list[str] = Field(default_factory=list)
+    valid: bool
