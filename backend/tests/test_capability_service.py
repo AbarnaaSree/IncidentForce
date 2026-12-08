@@ -6,8 +6,9 @@ from app.registry import CapabilityDefinition, CapabilityContract, REGISTRY
 
 def test_list_agent_types():
     types = svc.list_agent_types()
-    assert len(types) == 5
+    assert len(types) == 6  # five M4 types + website_monitoring (M5)
     assert any(t.type == "triage" for t in types)
+    assert any(t.type == "website_monitoring" for t in types)
 
 
 def test_get_agent_type_existing():

@@ -21,6 +21,17 @@ Endpoints:
 - POST    /api/v1/sessions/{session_id}/fail
 - GET     /api/v1/sessions/{session_id}/logs
 - GET     /api/v1/sessions/{session_id}/report
+- POST    /api/v1/websites
+- GET     /api/v1/websites
+- GET     /api/v1/websites/{website_id}
+- PATCH   /api/v1/websites/{website_id}
+- DELETE  /api/v1/websites/{website_id}
+- POST    /api/v1/websites/{website_id}/check
+- GET     /api/v1/websites/{website_id}/checks
+- GET     /api/v1/websites/{website_id}/status
+
+M5: Website Monitoring Agent. Uses the existing M2 GraphSyncOutbox and
+dedicated graph-writer thread for all Relate synchronization.
 
 Relate graph memory is managed by the M1 RelateClient singleton,
 accessed through backend/app/graph/manager.py.
@@ -37,10 +48,13 @@ from sqlalchemy import select
 from .api import capabilities as capabilities_router
 from .api import incidents as incidents_router
 from .api import sessions as sessions_router
+from .api import websites as websites_router
 from .database import create_db_and_tables, engine, SessionLocal
 from .graph.manager import close_relate, ensure_relate_connected, is_relate_ready
 from .models import Incident, Service
+from . import models  # noqa: F401 ensure all models registered (Website, WebsiteCheck registered here)
 from .services.graph_sync import recover_pending_on_startup
+from .services.website_monitor_scheduler import scheduler as monitor_scheduler
 
 
 # ---------------------------------------------------------------------------
@@ -108,6 +122,8 @@ async def lifespan(app: FastAPI):
     # directly; they submit graph-sync work via submit_graph_work().
     ensure_relate_connected()
 
+    monitor_scheduler.start()
+
     # Recover pending graph sync events from previous runs (runs on the writer
     # thread via submit_graph_work).
     db = SessionLocal()
@@ -119,6 +135,7 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
+    monitor_scheduler.stop()
     close_relate()
 
 
@@ -136,6 +153,7 @@ app = FastAPI(
 app.include_router(incidents_router.router, prefix="/api/v1")
 app.include_router(sessions_router.router, prefix="/api/v1")
 app.include_router(capabilities_router.router, prefix="/api/v1")
+app.include_router(websites_router.router, prefix="/api/v1")
 
 
 @app.get("/health")

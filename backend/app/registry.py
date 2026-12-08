@@ -284,6 +284,13 @@ AGENT_TYPE_DEFINITIONS: list[AgentTypeDefinition] = [
         capabilities=["summary_generation"],
         metadata={"category": "communication"},
     ),
+    AgentTypeDefinition(
+        type="website_monitoring",
+        name="Website Monitoring Agent",
+        description="Periodically checks website availability via HTTP/HTTPS and creates incidents on failure.",
+        capabilities=["website_monitoring"],
+        metadata={"category": "monitoring"},
+    ),
 ]
 
 CAPABILITY_DEFINITIONS: list[CapabilityDefinition] = [
@@ -414,6 +421,33 @@ CAPABILITY_DEFINITIONS: list[CapabilityDefinition] = [
         required_permissions=["incidents.read"],
         enabled=True,
         metadata={"category": "communication", "executor": "none"},
+    ),
+    CapabilityDefinition(
+        id="website_monitoring",
+        name="Website Monitoring",
+        description="Periodically checks website availability via HTTP/HTTPS, records check results, and creates incidents on failure.",
+        agent_type="website_monitoring",
+        version="1.0.0",
+        input_schema=CapabilityContract(
+            type="object",
+            required=["website_id"],
+            properties={
+                "website_id": {"type": "string", "minLength": 1, "maxLength": 64},
+            },
+        ),
+        output_schema=CapabilityContract(
+            type="object",
+            properties={
+                "available": {"type": "boolean"},
+                "status_code": {"type": "integer", "minimum": 100, "maximum": 599},
+                "response_time_ms": {"type": "integer", "minimum": 0},
+                "error_category": {"type": "string"},
+                "error_message": {"type": "string"},
+            },
+        ),
+        required_permissions=["monitoring.read"],
+        enabled=True,
+        metadata={"category": "monitoring", "executor": "none"},
     ),
 ]
 

@@ -102,8 +102,10 @@ def log_incident_event(
 
 def create_incident(
     db: Session,
-    incident_data: Any,  # IncidentCreate schema
+    incident_data: Any,
     actor: str = "system",
+    *,
+    fingerprint_override: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create an incident with duplicate detection and graph sync outbox.
 
@@ -137,7 +139,8 @@ def create_incident(
 
     # 2. Compute fingerprint
     service_identifier = incident_data.service_id or "unknown"
-    fingerprint = compute_fingerprint(
+
+    fingerprint = fingerprint_override or compute_fingerprint(
         source=incident_data.source,
         service_identifier=service_identifier,
         error_signature=incident_data.title,

@@ -179,6 +179,68 @@ class AgentSessionReport(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+# --------------------------------------------------------------------------- #
+# M5: Website Monitoring Schemas                                              #
+# --------------------------------------------------------------------------- #
+
+class WebsiteBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    url: str = Field(..., min_length=1, max_length=2048)
+    description: Optional[str] = Field(default=None, max_length=4096)
+    enabled: bool = True
+    interval_seconds: int = Field(default=60, ge=1, le=86400)
+    timeout_seconds: int = Field(default=10, ge=1, le=300)
+    expected_status_codes: Optional[list[int]] = Field(default=None)
+    expected_content: Optional[str] = Field(default=None, max_length=4096)
+
+
+class WebsiteCreate(WebsiteBase):
+    pass
+
+
+class WebsiteUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    url: Optional[str] = Field(default=None, min_length=1, max_length=2048)
+    description: Optional[str] = Field(default=None, max_length=4096)
+    enabled: Optional[bool] = None
+    interval_seconds: Optional[int] = Field(default=None, ge=1, le=86400)
+    timeout_seconds: Optional[int] = Field(default=None, ge=1, le=300)
+    expected_status_codes: Optional[list[int]] = Field(default=None)
+    expected_content: Optional[str] = Field(default=None, max_length=4096)
+
+
+class WebsiteRead(WebsiteBase):
+    id: str
+    status: str
+    last_check_at: Optional[datetime] = None
+    last_success_at: Optional[datetime] = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class WebsiteCheckRead(BaseModel):
+    id: str
+    website_id: str
+    checked_at: datetime
+    status_code: Optional[int] = None
+    response_time_ms: Optional[int] = None
+    available: bool
+    error_category: Optional[str] = None
+    error_message: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CheckResultRead(BaseModel):
+    available: bool
+    status_code: Optional[int] = None
+    response_time_ms: Optional[int] = None
+    error_category: Optional[str] = None
+    error_message: Optional[str] = None
+
+
 class SessionTransition(BaseModel):
     """Request body for session lifecycle transitions.
 

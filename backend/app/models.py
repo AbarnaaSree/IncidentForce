@@ -313,3 +313,40 @@ class AgentSessionLog(Base):
 
     def __repr__(self) -> str:
         return f"<AgentSessionLog(id={self.id!r}, session_id={self.session_id!r}, event_type={self.event_type!r})>"
+
+
+
+class Website(Base):
+    __tablename__ = "websites"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    name: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    url: Mapped[str] = mapped_column(String, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+    interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    expected_status_codes: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    expected_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="unknown")
+    last_check_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_success_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    checks: Mapped[List["WebsiteCheck"]] = relationship(back_populates="website", cascade="all, delete-orphan")
+
+
+class WebsiteCheck(Base):
+    __tablename__ = "website_checks"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    website_id: Mapped[str] = mapped_column(String, ForeignKey("websites.id"), nullable=False, index=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False, index=True)
+    status_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    response_time_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    available: Mapped[bool] = mapped_column(default=False, nullable=False)
+    error_category: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    website: Mapped["Website"] = relationship(back_populates="checks")

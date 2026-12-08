@@ -24,6 +24,7 @@ from sqlalchemy.pool import StaticPool
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from backend.app.api import incidents as incidents_router
+from backend.app.api import websites as websites_router
 from backend.app.api.deps import get_db_session
 from backend.app.database import Base, get_db
 from backend.app.models import Incident, Service
@@ -69,6 +70,7 @@ def _create_test_app() -> FastAPI:
     """Create a FastAPI app for testing without the Relate lifespan."""
     app = FastAPI(title="IncidentForce Test", version="0.2.0")
     app.include_router(incidents_router.router, prefix="/api/v1")
+    app.include_router(websites_router.router, prefix="/api/v1")
     return app
 
 
