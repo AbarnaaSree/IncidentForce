@@ -1,7 +1,7 @@
 # IncidentForce — Project Specification
 
-**Version:** 1.0 (MVP / Hackathon)
-**Status:** Draft — pre-implementation
+**Version:** 1.1 (MVP)
+**Status:** M1 & M2 Complete — M3+ Planned
 **Author:** Principal Software Architect / AI Systems Engineer
 
 ---
@@ -152,17 +152,20 @@ The demonstration must **visibly prove** that Relate is being used as persistent
 
 ---
 
-## 10. Technical Constraints
+## 10. Technical Constraints & Implementation Status
 
-- Backend: Python + FastAPI.
-- Graph memory: Relate (mandatory; SDK/API to be confirmed — see TECHNICAL_DECISIONS.md).
-- AI access: OpenRouter, initially using a free model.
-- Frontend: React + TypeScript + Vite.
-- Application DB: SQLite (where appropriate — separate from Relate).
-- Testing: Pytest (backend), frontend testing tools (Vitest/React Testing Library / Playwright).
-- Version control: Git + GitHub.
-- No application source code or dependency installation during this specification phase.
-- Do not invent Relate APIs; mark unverified Relate integration explicitly.
+| Component | Technology | Status |
+|---|---|---|
+| Backend API | Python + FastAPI | ✅ M2 Complete |
+| Graph memory | Relate (`relate-db` v1.5.0) | ✅ M1 Complete |
+| AI model access | OpenRouter (free model) | ⬜ M4+ Planned |
+| Application DB | SQLite | ✅ M2 Complete |
+| Frontend | React + TypeScript + Vite | ⬜ M8 Planned |
+| Testing | Pytest + frontend tools | ✅ M1/M2 Complete |
+| Version control | Git + GitHub | ✅ Complete |
+
+**Relate SDK:** `relate-db` v1.5.0 verified against official documentation at https://relatedb.ai/docs. API: `relate.connect(path)`, `db.execute(cypher, parameters)`.
+
 
 ---
 

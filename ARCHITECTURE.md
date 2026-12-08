@@ -10,9 +10,9 @@
 | Layer | Technology | Purpose |
 |---|---|---|
 | Backend API | Python + FastAPI | Incident ingestion, orchestration, agent execution, approval gateway |
-| Graph memory | Relate (`relate-db` Python package) | Persistent, connected graph of incidents, services, deployments, evidence, root causes, resolutions, lessons; Cypher 25 via `db.execute(cypher, parameters)` |
+| Graph memory | Relate (`relate-db` Python package, v1.5.0) | Persistent, connected graph; Cypher 25 via `db.execute(cypher, parameters)`; single `.rl` file |
 | AI model access | OpenRouter (free model) | LLM inference for all agents |
-| Application DB | SQLite | Structured incident records, audit logs, approval state, API auth, orchestration state |
+| Application DB | SQLite + SQLAlchemy 2.x | Operational source of truth: incidents, audit events, graph sync outbox, idempotency keys, service registry |
 | Frontend | React + TypeScript + Vite | Enterprise incident response dashboard |
 | Testing | Pytest + frontend tools | Backend unit/integration tests; frontend component/E2E tests |
 | Version control | Git + GitHub | Source control and CI |

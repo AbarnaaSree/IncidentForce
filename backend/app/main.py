@@ -1,0 +1,134 @@
+"""IncidentForce FastAPI application.
+
+M2: SQLite Application Layer & Incident Ingestion.
+
+Endpoints:
+- GET     /health
+- POST    /api/v1/incidents
+- GET     /api/v1/incidents
+- GET     /api/v1/incidents/{incident_id}
+- GET     /api/v1/incidents/{incident_id}/events
+- PATCH   /api/v1/incidents/{incident_id}/status
+
+Relate graph memory is managed by the M1 RelateClient singleton,
+accessed through backend/app/graph/manager.py.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from .api import incidents as incidents_router
+from .database import create_db_and_tables, engine, SessionLocal
+from .graph.manager import close_relate, ensure_relate_connected, is_relate_ready
+from .models import Incident, Service
+from .services.graph_sync import recover_pending_on_startup
+
+
+# ---------------------------------------------------------------------------
+# Seed data
+# ---------------------------------------------------------------------------
+
+SEED_SERVICES = [
+    {
+        "id": "database",
+        "name": "Database Service",
+        "description": "Primary relational database for the e-commerce platform",
+        "owner_team": "platform-data",
+        "criticality": "high",
+        "status": "active",
+    },
+    {
+        "id": "payment",
+        "name": "Payment Service",
+        "description": "Payment processing service",
+        "owner_team": "payments",
+        "criticality": "high",
+        "status": "active",
+    },
+    {
+        "id": "orders",
+        "name": "Orders Service",
+        "description": "Order management service",
+        "owner_team": "orders",
+        "criticality": "high",
+        "status": "active",
+    },
+]
+
+
+def _seed_services(db) -> None:
+    """Idempotently seed reference services."""
+    for svc in SEED_SERVICES:
+        existing = db.execute(
+            select(Service).where(Service.id == svc["id"])
+        ).scalar_one_or_none()
+        if existing is None:
+            db.add(Service(**svc))
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Lifespan
+# ---------------------------------------------------------------------------
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    create_db_and_tables()
+
+    # Seed reference services
+    db = SessionLocal()
+    try:
+        _seed_services(db)
+    finally:
+        db.close()
+
+    # Start the dedicated graph-writer thread, which owns the single Relate
+    # connection. Relate is connected on the writer thread, not the event-loop
+    # thread, so API route handlers (Starlette thread pool) never touch Relate
+    # directly; they submit graph-sync work via submit_graph_work().
+    ensure_relate_connected()
+
+    # Recover pending graph sync events from previous runs (runs on the writer
+    # thread via submit_graph_work).
+    db = SessionLocal()
+    try:
+        recover_pending_on_startup(db)
+    finally:
+        db.close()
+
+    yield
+
+    # Shutdown
+    close_relate()
+
+
+# ---------------------------------------------------------------------------
+# Application
+# ---------------------------------------------------------------------------
+
+app = FastAPI(
+    title="IncidentForce",
+    version="0.2.0",
+    description="Graph-powered autonomous AI incident response platform",
+    lifespan=lifespan,
+)
+
+app.include_router(incidents_router.router, prefix="/api/v1")
+
+
+@app.get("/health")
+async def health() -> dict:
+    """Health endpoint with Relate sync status."""
+    relate_available = is_relate_ready()
+    return {
+        "status": "healthy",
+        "version": "0.2.0",
+        "relate_sync": "available" if relate_available else "degraded",
+        "database": "sqlite",
+    }
