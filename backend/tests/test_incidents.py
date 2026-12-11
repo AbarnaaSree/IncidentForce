@@ -199,6 +199,30 @@ class TestIncidentAPI:
         )
         assert resp.status_code == 409
 
+    def test_cors_preflight_incidents(self, client: TestClient):
+        """CORS preflight OPTIONS request for incidents endpoint."""
+        # Send OPTIONS preflight request with proper browser-like headers
+        resp = client.options(
+            "/api/v1/incidents?limit=50",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        # Verify preflight succeeded
+        assert resp.status_code == 200
+        # Verify CORS headers are present and correct
+        assert resp.headers["access-control-allow-origin"] == "http://localhost:5173"
+        assert "GET" in resp.headers["access-control-allow-methods"]
+        allowed_headers = resp.headers["access-control-allow-headers"].lower()
+
+        assert "authorization" in allowed_headers
+        assert "content-type" in allowed_headers
+        assert "access-control-allow-methods" in resp.headers
+        assert "access-control-allow-headers" in resp.headers
+
+
     def test_duplicate_submission_no_duplicate_incidents(self, client: TestClient, db_session):
         _seed_services(db_session)
         fp = compute_fingerprint("monitoring", "payment", "No Dup")

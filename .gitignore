@@ -76,3 +76,9 @@ htmlcov/
 .env
 .env.*
 !.env.example
+
+# Local AI coding tools and downloaded skills
+.agents/
+.claude/
+.opencode/
+skills-lock.json

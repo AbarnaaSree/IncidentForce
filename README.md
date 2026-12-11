@@ -47,7 +47,7 @@ IncidentForce solves this by:
 | FastAPI API endpoints | POST/GET/PATCH incident endpoints with lifecycle transitions and duplicate detection (201/200 semantics). | **Implemented (M2)** |
 | Session API endpoints | POST/GET session lifecycle, logs, and report endpoints with validated transitions. | **Implemented (M3)** |
 | OpenRouter AI access | LLM calls via OpenRouter using a free model. | Planned (M7) |
-| Frontend dashboard | Enterprise incident response UI (React + TypeScript + Vite). | Planned (M6) |
+| Frontend dashboard | React + TypeScript + Vite operations UI for incidents, sessions, and website monitoring. | **Implemented (M6)** |
 | Knowledge accumulation | Lessons learned and resolutions stored in Relate across incidents. | Planned (M7) |
 
 ### Implemented Today
@@ -87,13 +87,12 @@ IncidentForce solves this by:
 The following capabilities are planned and have not yet been implemented:
 
 - Specialized AI agent execution (Triage, Investigation, RCA, Resolution, Communication).
-- Agent Capability Registry.
-- Website Monitoring Agent.
 - OpenRouter AI integration.
-- Frontend dashboard redesign.
 - CLI and MCP integration.
 - Team collaboration, permissions, reports and notifications.
 - End-to-end deployment and production hardening.
+
+The M6 frontend includes the dashboard, incident and session operations, website monitoring controls, report views, and explicit unavailable states for graph inspection and approval actions that lack backend API support. See `M6_REPORT.md` for implementation details and verification limits.
 
 ---
 
@@ -686,9 +685,9 @@ RETURN i
 | M1 | Relate Integration | Complete |
 | M2 | SQLite Application Layer & Incident Ingestion | Complete |
 | M3 | Agent Session Management | Complete |
-| M4 | Agent Capability Registry | Planned |
-| M5 | Website Monitoring Agent | Planned |
-| M6 | Dashboard Redesign around Agents and Sessions | Planned |
+| M4 | Agent Capability Registry | Complete |
+| M5 | Website Monitoring Agent | Complete |
+| M6 | Dashboard Redesign around Agents and Sessions | Implemented; browser QA outstanding |
 | M7 | OpenRouter AI Integration | Planned |
 | M8 | CLI and MCP Integration | Planned |
 | M9 | Team Collaboration, Permissions, Reports and Notifications | Planned |

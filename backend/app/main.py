@@ -43,6 +43,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from .api import capabilities as capabilities_router
@@ -150,13 +151,22 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Configure CORS middleware to allow development frontend origins
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
 app.include_router(incidents_router.router, prefix="/api/v1")
 app.include_router(sessions_router.router, prefix="/api/v1")
 app.include_router(capabilities_router.router, prefix="/api/v1")
 app.include_router(websites_router.router, prefix="/api/v1")
 
 
-@app.get("/health")
+@app.get("/health", tags=["health"])
 async def health() -> dict:
     """Health endpoint with Relate sync status."""
     relate_available = is_relate_ready()

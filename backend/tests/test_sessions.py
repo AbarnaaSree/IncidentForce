@@ -40,6 +40,7 @@ from backend.app.services.session_service import (
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
+from fastapi.middleware.cors import CORSMiddleware
 
 
 # ---------------------------------------------------------------------------
@@ -74,9 +75,24 @@ def _create_test_app():
     from fastapi import FastAPI
 
     app = FastAPI(title="IncidentForce Test", version="0.2.0")
+
+    # Configure CORS for frontend integration tests
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
+
     from backend.app.api import incidents as incidents_router
+
     app.include_router(incidents_router.router, prefix="/api/v1")
     app.include_router(sessions_router.router, prefix="/api/v1")
+
     return app
 
 
@@ -1252,6 +1268,28 @@ class TestExistingLifecycleBehavior:
         resp = client.post(f"/api/v1/sessions/{session_id}/complete")
         assert resp.status_code == 200
         assert resp.json()["status"] == "completed"
+
+    def test_cors_preflight_sessions(self, client: TestClient):
+        """CORS preflight OPTIONS request for sessions endpoint."""
+        # Send OPTIONS preflight request with proper browser-like headers
+        resp = client.options(
+            "/api/v1/sessions?limit=50",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        # Verify preflight succeeded
+        assert resp.status_code == 200
+        # Verify CORS headers are present and correct
+        assert resp.headers["access-control-allow-origin"] == "http://localhost:5173"
+        assert "GET" in resp.headers["access-control-allow-methods"]
+        allowed_headers = resp.headers["access-control-allow-headers"].lower()
+        assert "authorization" in allowed_headers
+        assert "content-type" in allowed_headers
+        assert "access-control-allow-methods" in resp.headers
+        assert "access-control-allow-headers" in resp.headers
 
     def test_stop_from_paused_works(self, db_session):
         """Stop from paused state works."""

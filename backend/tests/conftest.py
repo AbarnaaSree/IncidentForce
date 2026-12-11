@@ -28,6 +28,7 @@ from backend.app.api import websites as websites_router
 from backend.app.api.deps import get_db_session
 from backend.app.database import Base, get_db
 from backend.app.models import Incident, Service
+from fastapi.middleware.cors import CORSMiddleware
 
 
 # ---------------------------------------------------------------------------
@@ -69,8 +70,22 @@ TestSessionLocal = sessionmaker(
 def _create_test_app() -> FastAPI:
     """Create a FastAPI app for testing without the Relate lifespan."""
     app = FastAPI(title="IncidentForce Test", version="0.2.0")
+
+    # Configure CORS for frontend integration tests
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
+
     app.include_router(incidents_router.router, prefix="/api/v1")
     app.include_router(websites_router.router, prefix="/api/v1")
+
     return app
 
 
