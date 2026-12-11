@@ -97,6 +97,50 @@ The M6 frontend includes the dashboard, incident and session operations, website
 
 The backend exposes `POST /api/v1/ai/chat` for advisory incident-response questions and `POST /api/v1/ai/incidents/{incident_id}/investigate` for structured, evidence-referenced analysis. Incident investigations use bounded SQLite records for events, alerts, related sessions/logs, and websites only when an event payload contains an explicit website ID. The AI cannot modify incident/session/website data or execute recovery. Graph context is not queried because no graph query API is exposed. See `backend/M7_REPORT.md` for contracts, safety behavior, and test coverage.
 
+### M8 — CLI and MCP interfaces
+
+M8 provides a Python `incidentforce` command and a local stdio `incidentforce-mcp` server. Both use the same `httpx` client to read existing IncidentForce API resources and call the M7 advisory AI endpoints. They do not connect to SQLite or Relate directly. MCP exposes read tools plus advisory AI chat/investigation; it has no session lifecycle, incident status, website mutation/check, shell, SQL, filesystem, or recovery tools.
+
+Install the project interfaces from the repository root after installing the Python dependencies:
+
+```powershell
+python -m pip install -r backend/requirements.txt
+python -m pip install -e .
+incidentforce --help
+incidentforce-mcp
+```
+
+Configure `INCIDENTFORCE_API_URL` (default `http://localhost:8000`) and optional `INCIDENTFORCE_TIMEOUT` (default 20 seconds, maximum 300). The CLI also accepts global `--api-url`, `--timeout`, and `--json` options. Set environment variables in the shell or MCP client; `.env.example` lists the names. The existing backend does not provide authentication, so use the stdio server only with trusted local MCP clients and a backend whose data is appropriate for that local trust boundary.
+
+Examples:
+
+```powershell
+incidentforce health
+incidentforce --json incidents list --limit 25 --severity high
+incidentforce sessions logs <session-id> --limit 50
+incidentforce ai chat --message "Summarize the evidence" --incident-id <incident-id>
+incidentforce ai investigate <incident-id>
+```
+
+For MCP clients, configure the installed entry point as a stdio subprocess. Use the absolute path to the executable in the active environment when it is not on `PATH`:
+
+```json
+{
+  "mcpServers": {
+    "incidentforce": {
+      "command": "incidentforce-mcp",
+      "args": [],
+      "env": {
+        "INCIDENTFORCE_API_URL": "http://localhost:8000",
+        "INCIDENTFORCE_TIMEOUT": "20"
+      }
+    }
+  }
+}
+```
+
+The MCP server provides health, incident/event, session/log/report, website/check-history, capability/agent-type, AI chat, and AI investigation tools. Its outputs are bounded. AI results are advisory and do not perform recovery. See [backend/M8_REPORT.md](backend/M8_REPORT.md) for the complete command/tool list, API mappings, security limits, and verification results.
+
 ---
 
 ## 4. Why Relate?
@@ -470,13 +514,11 @@ source .venv/bin/activate
 ### 3. Install dependencies
 
 ```bash
-pip install -r backend/requirements.txt
+python -m pip install -r backend/requirements.txt
+python -m pip install -e .
 ```
 
-This installs:
-- `relate-db==1.5.0` — Official Relate Python SDK
-- `pytest==9.2.0` — Test framework
-- `python-dotenv==1.2.4` — Environment variable loading
+The requirements file installs the backend, test, CLI, and MCP dependencies. The editable install registers the `incidentforce` and `incidentforce-mcp` commands in the active environment.
 
 ### 4. Configure environment variables
 
