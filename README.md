@@ -173,27 +173,24 @@ No application screenshots are currently included in the repository. These are p
 
 ### Overview dashboard
 
-> Screenshot placeholder — add a capture of the live operations overview.
+![alt text](image.png)
 
 ### Incident management
 
-> Screenshot placeholder — add the live incident queue and an incident detail view.
+ ![alt text](image-1.png)
 
 ### Agent sessions
 
-> Screenshot placeholder — add the session list and a session lifecycle/report view.
+![alt text](image-2.png)
 
 ### Website monitoring
 
-> Screenshot placeholder — add registered websites and recorded check history.
+![alt text](image-3.png)
 
-### Graph Explorer
-
-> Screenshot placeholder — capture the current honest unavailable/read-API state.
 
 ### AI investigation
 
-> Screenshot placeholder — add a successful evidence-grounded investigation and its limitations.
+![alt text](image-5.png)
 
 ### Approval inbox
 
@@ -201,11 +198,11 @@ No application screenshots are currently included in the repository. These are p
 
 ### Reports and audit
 
-> Screenshot placeholder — add an operational summary and audit activity view.
+![alt text](image-4.png)
 
 ### Team collaboration
 
-> Screenshot placeholder — add team membership, roles, and invitation controls.
+![alt text](image-6.png)
 
 ## Technology stack
 
