@@ -90,9 +90,11 @@ Added a login/initial-owner/invitation acceptance screen, bearer and team header
 - Session lifecycle operations are available to Operator/Admin/Owner; approval records are not coupled to session transitions or recovery execution.
 - Legacy resources are assigned to the first owner’s workspace on first registration. Existing service `owner_team` labels are not translated into team memberships.
 - Team activity reporting is represented by the separate audit endpoint; notification delivery is in-app only.
-- The current test environment does not meet the M8 MCP SDK’s Pydantic minimum, so the full suite cannot be truthfully reported as passing.
+- The earlier M9 test environment did not meet the MCP SDK's Pydantic minimum. M10 reran the full suite in the repository `.venv`; see the validation addendum below.
 
 ## M9 security remediation addendum
+
+M10 follow-up supersedes the earlier environment blocker: the complete backend suite passes in the existing project `.venv` (Python 3.11.0, Pydantic 2.14.4, MCP 2.3.0). See `backend/M10_REPORT.md` for the exact final run and deployment review.
 
 - Notification list, single-read, and read-all queries enforce current membership at query time. Personal notifications remain available to their recipient. Missing and inaccessible notification IDs both return the same 404 response.
 - Incident fingerprint uniqueness is team-scoped. New idempotency keys are stored in `team_idempotency_keys`, so identical fingerprints and keys can safely be used by separate teams. Legacy global idempotency rows are replayed only when the incident belongs to the requesting team.

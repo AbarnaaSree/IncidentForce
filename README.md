@@ -559,11 +559,14 @@ OPENROUTER_API_KEY=your-openrouter-api-key-here
 OPENROUTER_MODEL=openrouter/free
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 OPENROUTER_TIMEOUT=30
-RELATE_STORE_PATH=./data/incidentforce.rl
-RELATE_DURABILITY_MODE=full
+INCIDENTFORCE_RELATE_STORE=./data/incidentforce.rl
+SQLITE_DB_PATH=./data/incidentforce.db
+INCIDENTFORCE_SECRET_KEY=<generate-a-private-secret>
+INCIDENTFORCE_ACCESS_TOKEN_MINUTES=480
+INCIDENTFORCE_CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
-The application starts without an OpenRouter key. AI requests return a clear configuration error until `OPENROUTER_API_KEY` is set. The model, API base URL, and timeout are optional and default to the values shown above. The key is read only by the backend and must never be placed in frontend environment variables.
+The application starts without an OpenRouter key. AI requests return a clear configuration error until `OPENROUTER_API_KEY` is set. The model, API base URL, and timeout are optional and default to the values shown above. The key is read only by the backend and must never be placed in frontend environment variables. Generate the JWT secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`; keep `.env` private and out of Git. The Relate SDK uses its default full durability mode; there is no runtime `RELATE_DURABILITY_MODE` setting.
 
 ### 5. Verify installation
 
@@ -831,6 +834,55 @@ relate --database ./data/incidentforce.rl --read-only "MATCH (n) RETURN n LIMIT 
 | Technical Decisions | `TECHNICAL_DECISIONS.md` | Technology choices, trade-offs, risks |
 | M1 Relate Report | `M1_RELATE_REPORT.md` | M1 spike results and verified behaviors |
 | Folder Structure | `FOLDER_STRUCTURE.md` | Proposed repository layout |
+
+---
+
+## M10. Hackathon Demo and Deployment
+
+### Backend
+
+Run from the repository root with the project virtual environment active. Copy `.env.example` to `.env`, replace the JWT placeholder with a private generated value, and add an OpenRouter key only if AI calls are part of the demo.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements.txt
+python -m pip install -e .
+Copy-Item .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Set the generated value as `INCIDENTFORCE_SECRET_KEY` in `.env`. Keep `SQLITE_DB_PATH` and `INCIDENTFORCE_RELATE_STORE` on persistent local storage. The backend applies Alembic migrations to the configured SQLite database during startup. To run the same upgrade explicitly, with `.env` loaded first:
+
+```powershell
+python -c "from dotenv import load_dotenv; load_dotenv(); from backend.app.migrations import upgrade_database; upgrade_database()"
+python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --workers 1 --env-file .env
+```
+
+Use one backend process and one Uvicorn worker for a given Relate store; Relate is embedded and has a single-writer lock. The public health endpoint is `GET /health`. The first account registered becomes the initial owner, so perform bootstrap only over a trusted network. Back login and bootstrap with edge-level rate limiting.
+
+### Frontend and CORS
+
+Build the existing Vite frontend and host `frontend/dist`. For a same-origin deployment, reverse proxy `/api/*` and `/health` to the backend and leave `VITE_API_BASE` empty. For separate origins, set `VITE_API_BASE` before building and configure the backend `INCIDENTFORCE_CORS_ORIGINS` as a comma-separated list of exact frontend origins; wildcard origins are rejected.
+
+```powershell
+cd frontend
+npm ci
+npx tsc -b
+npm run build
+```
+
+Never put `OPENROUTER_API_KEY`, `INCIDENTFORCE_SECRET_KEY`, or backend tokens in `VITE_*` variables or frontend assets. For local development, run `npm run dev`; Vite proxies `/api` and `/health` to `127.0.0.1:8000`.
+
+### Operations and deployment limits
+
+- Set `OPENROUTER_API_KEY` only in the backend environment. AI endpoints are advisory and return errors when the provider is unavailable or unconfigured.
+- Set `INCIDENTFORCE_RELATE_STORE` to the persistent `.rl` path. `RELATE_STORE_PATH` remains a supported legacy alias. Relate uses its SDK's default full durability behavior.
+- Configure a reverse proxy or API gateway to rate-limit login, registration/bootstrap, and invitation acceptance. Limits must apply across workers; the application has no login throttle.
+- Back up both SQLite and Relate data. Stop the backend cleanly before copying the SQLite database and Relate store so committed state is flushed. Store backups outside the web root, restrict access, and periodically test restoration.
+- Use HTTPS, restrict network access to the API, protect `.env`, rotate signing/provider credentials, and monitor disk space and `/health`.
+- There is no Docker configuration. This deployment uses the existing single-process Python service and static Vite output; keeping the embedded Relate writer in one process avoids adding an unnecessary container coordinator.
+
+See [backend/M10_REPORT.md](backend/M10_REPORT.md) for verification, security review, and known limitations.
 
 ---
 

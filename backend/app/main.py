@@ -39,6 +39,7 @@ accessed through backend/app/graph/manager.py.
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -156,10 +157,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Configure CORS middleware to allow development frontend origins
+DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+def _cors_origins_from_env(value: str | None = None) -> list[str]:
+    """Return explicit browser origins; wildcard CORS is never permitted."""
+    raw = os.getenv("INCIDENTFORCE_CORS_ORIGINS", "") if value is None else value
+    origins = list(dict.fromkeys(origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()))
+    if not origins:
+        return DEFAULT_CORS_ORIGINS.copy()
+    if "*" in origins:
+        raise ValueError("INCIDENTFORCE_CORS_ORIGINS must list explicit origins; '*' is not allowed")
+    return origins
+
+
+# Development defaults are replaceable by comma-separated production origins.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_cors_origins_from_env(),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["Content-Type", "Authorization", "X-IncidentForce-Team"],

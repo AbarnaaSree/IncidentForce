@@ -57,6 +57,15 @@ _stop_event: Optional[threading.Event] = None
 _relate_client: Optional[RelateClient] = None
 _writer_ready = False
 _writer_error: Optional[BaseException] = None
+
+
+def _configured_store_path() -> str:
+    """Resolve documented Relate path, preserving the M9 override alias."""
+    return (
+        os.getenv("INCIDENTFORCE_RELATE_STORE")
+        or os.getenv("RELATE_STORE_PATH")
+        or "./data/incidentforce.rl"
+    )
 _init_lock = threading.RLock()
 _writer_lock = threading.Lock()
 
@@ -98,9 +107,8 @@ def _writer_loop() -> None:
 
     client = _relate_client
     if client is None:
-        # Read the store path at writer-start time so tests can override it
-        # via INCIDENTFORCE_RELATE_STORE right before triggering the lifespan.
-        store_path = os.getenv("INCIDENTFORCE_RELATE_STORE", "./data/incidentforce.rl")
+        # Read at writer-start time so tests/deployments can override the path.
+        store_path = _configured_store_path()
         client = RelateClient(store_path=store_path)
         _relate_client = client
 
