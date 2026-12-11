@@ -24,6 +24,7 @@ from sqlalchemy.pool import StaticPool
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from backend.app.api import incidents as incidents_router
+from backend.app.api import ai as ai_router
 from backend.app.api import websites as websites_router
 from backend.app.api.deps import get_db_session
 from backend.app.database import Base, get_db
@@ -84,6 +85,7 @@ def _create_test_app() -> FastAPI:
     )
 
     app.include_router(incidents_router.router, prefix="/api/v1")
+    app.include_router(ai_router.router, prefix="/api/v1")
     app.include_router(websites_router.router, prefix="/api/v1")
 
     return app

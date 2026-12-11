@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, FileText, Globe2, LayoutDashboard, Network, ShieldCheck } from 'lucide-react';
+import { Activity, AlertTriangle, Bot, FileText, Globe2, LayoutDashboard, Network, ShieldCheck } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 
 const navItems = [
@@ -9,6 +9,7 @@ const navItems = [
   { href: '/graph', label: 'Graph', Icon: Network },
   { href: '/approvals', label: 'Approvals', Icon: ShieldCheck },
   { href: '/reports', label: 'Reports', Icon: FileText },
+  { href: '/ai-assistant', label: 'AI Assistant', Icon: Bot },
 ];
 
 export default function Sidebar() {

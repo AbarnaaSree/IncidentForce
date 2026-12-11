@@ -8,6 +8,7 @@ import WebsitesPage from '@/pages/WebsitesPage';
 import GraphPage from '@/pages/GraphPage';
 import ApprovalsPage from '@/pages/ApprovalsPage';
 import ReportsPage from '@/pages/ReportsPage';
+import AIAssistantPage from '@/pages/AIAssistantPage';
 import Sidebar from '@/components/common/Sidebar';
 import TopBar from '@/components/common/TopBar';
 
@@ -32,6 +33,7 @@ export default function App() {
               <Route path="/graph" element={<GraphPage />} />
               <Route path="/approvals" element={<ApprovalsPage />} />
               <Route path="/reports" element={<ReportsPage />} />
+              <Route path="/ai-assistant" element={<AIAssistantPage />} />
               <Route path="*" element={<OverviewPage />} />
             </Routes>
           </main>

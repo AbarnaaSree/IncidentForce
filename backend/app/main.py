@@ -47,6 +47,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from .api import capabilities as capabilities_router
+from .api import ai as ai_router
 from .api import incidents as incidents_router
 from .api import sessions as sessions_router
 from .api import websites as websites_router
@@ -163,6 +164,7 @@ app.add_middleware(
 app.include_router(incidents_router.router, prefix="/api/v1")
 app.include_router(sessions_router.router, prefix="/api/v1")
 app.include_router(capabilities_router.router, prefix="/api/v1")
+app.include_router(ai_router.router, prefix="/api/v1")
 app.include_router(websites_router.router, prefix="/api/v1")
 
 

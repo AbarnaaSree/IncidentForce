@@ -218,6 +218,56 @@ export interface WebsiteCreate {
   expected_content?: string;
 }
 
+export type AIConversationRole = 'user' | 'assistant';
+
+export interface AIConversationMessage {
+  role: AIConversationRole;
+  content: string;
+}
+
+export interface AIChatResponse {
+  response: string;
+  model: string;
+  usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null;
+  context_summary: string;
+}
+
+export interface AIEvidenceFinding {
+  fact: string;
+  evidence_refs: string[];
+}
+
+export interface AIRootCauseHypothesis {
+  hypothesis: string;
+  rationale: string;
+  evidence_refs: string[];
+  confidence: number;
+}
+
+export interface AISupportingEvidence {
+  reference_id: string;
+  source: string;
+  detail: string;
+}
+
+export interface AIRecommendation {
+  recommendation: string;
+  rationale: string;
+  evidence_refs: string[];
+}
+
+export interface AIInvestigationResponse {
+  incident_id: string;
+  summary: string;
+  confirmed_facts: AIEvidenceFinding[];
+  root_cause_hypotheses: AIRootCauseHypothesis[];
+  supporting_evidence: AISupportingEvidence[];
+  recommended_investigation_steps: AIRecommendation[];
+  recommended_recovery_actions: AIRecommendation[];
+  confidence: number;
+  limitations: string[];
+}
+
 /* UI-specific types (not from backend) */
 
 export interface SeverityInfo {

@@ -46,7 +46,7 @@ IncidentForce solves this by:
 | SQLite Application DB | Structured incident records, services, alerts, incident events, GraphSyncOutbox, idempotency keys, and agent sessions.| **Implemented (M2)** |
 | FastAPI API endpoints | POST/GET/PATCH incident endpoints with lifecycle transitions and duplicate detection (201/200 semantics). | **Implemented (M2)** |
 | Session API endpoints | POST/GET session lifecycle, logs, and report endpoints with validated transitions. | **Implemented (M3)** |
-| OpenRouter AI access | LLM calls via OpenRouter using a free model. | Planned (M7) |
+| OpenRouter AI assistant | Advisory chat and evidence-grounded incident investigation via OpenRouter. | **Implemented (M7)** |
 | Frontend dashboard | React + TypeScript + Vite operations UI for incidents, sessions, and website monitoring. | **Implemented (M6)** |
 | Knowledge accumulation | Lessons learned and resolutions stored in Relate across incidents. | Planned (M7) |
 
@@ -87,12 +87,15 @@ IncidentForce solves this by:
 The following capabilities are planned and have not yet been implemented:
 
 - Specialized AI agent execution (Triage, Investigation, RCA, Resolution, Communication).
-- OpenRouter AI integration.
 - CLI and MCP integration.
 - Team collaboration, permissions, reports and notifications.
 - End-to-end deployment and production hardening.
 
 The M6 frontend includes the dashboard, incident and session operations, website monitoring controls, report views, and explicit unavailable states for graph inspection and approval actions that lack backend API support. See `M6_REPORT.md` for implementation details and verification limits.
+
+### M7 — AI Assistant
+
+The backend exposes `POST /api/v1/ai/chat` for advisory incident-response questions and `POST /api/v1/ai/incidents/{incident_id}/investigate` for structured, evidence-referenced analysis. Incident investigations use bounded SQLite records for events, alerts, related sessions/logs, and websites only when an event payload contains an explicit website ID. The AI cannot modify incident/session/website data or execute recovery. Graph context is not queried because no graph query API is exposed. See `backend/M7_REPORT.md` for contracts, safety behavior, and test coverage.
 
 ---
 
@@ -432,7 +435,7 @@ graph TD
 
 - **Python 3.11+**
 - **pip** (Python package manager)
-- **Node.js** (for frontend, planned in M8)
+- **Node.js** (for the React frontend)
 - **Git** (version control)
 
 No cloud accounts or external infrastructure are required for M1. The Relate graph store is a local `.rl` file.
@@ -487,11 +490,14 @@ Edit `.env` with your settings (never commit actual secrets):
 
 ```
 OPENROUTER_API_KEY=your-openrouter-api-key-here
+OPENROUTER_MODEL=openrouter/free
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_TIMEOUT=30
 RELATE_STORE_PATH=./data/incidentforce.rl
 RELATE_DURABILITY_MODE=full
 ```
 
-> **Note:** The OpenRouter API key is only needed when implementing AI agents (M4+). It is not required for M1 Relate testing.
+The application starts without an OpenRouter key. AI requests return a clear configuration error until `OPENROUTER_API_KEY` is set. The model, API base URL, and timeout are optional and default to the values shown above. The key is read only by the backend and must never be placed in frontend environment variables.
 
 ### 5. Verify installation
 
@@ -687,8 +693,8 @@ RETURN i
 | M3 | Agent Session Management | Complete |
 | M4 | Agent Capability Registry | Complete |
 | M5 | Website Monitoring Agent | Complete |
-| M6 | Dashboard Redesign around Agents and Sessions | Implemented; browser QA outstanding |
-| M7 | OpenRouter AI Integration | Planned |
+| M6 | Dashboard Redesign around Agents and Sessions | Complete |
+| M7 | OpenRouter AI Integration | Implemented (advisory assistant) |
 | M8 | CLI and MCP Integration | Planned |
 | M9 | Team Collaboration, Permissions, Reports and Notifications | Planned |
 | M10 | Final Testing, Security and Deployment | Planned |

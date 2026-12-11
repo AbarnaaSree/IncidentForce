@@ -22,6 +22,8 @@ import type {
   SessionListParams,
   WebsiteListParams,
   PaginationParams,
+  AIChatResponse,
+  AIInvestigationResponse,
 } from '@/types/index';
 
 // Use the deployed origin by default. Local development can point Vite at a
@@ -194,6 +196,12 @@ export const api = {
     const query = search.toString() ? `?${search}` : '';
     return request<Capability[]>(`/capabilities${query}`);
   },
+
+  /* Advisory AI assistant */
+  aiChat: (data: { message: string; conversation_history?: { role: 'user' | 'assistant'; content: string }[]; incident_id?: string }) =>
+    request<AIChatResponse>('/ai/chat', { method: 'POST', body: JSON.stringify(data) }),
+  investigateIncident: (incidentId: string) =>
+    request<AIInvestigationResponse>(`/ai/incidents/${encodeURIComponent(incidentId)}/investigate`, { method: 'POST' }),
 
 };
 

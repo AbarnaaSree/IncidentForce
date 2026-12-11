@@ -5,7 +5,7 @@ import { api } from '@/api/client';
 
 const titles: Record<string, string> = {
   '/': 'Overview', '/incidents': 'Incidents', '/sessions': 'Agent sessions',
-  '/websites': 'Website monitoring', '/graph': 'Graph context', '/approvals': 'Approvals', '/reports': 'Reports',
+  '/websites': 'Website monitoring', '/graph': 'Graph context', '/approvals': 'Approvals', '/reports': 'Reports', '/ai-assistant': 'AI Assistant',
 };
 
 export default function TopBar() {
