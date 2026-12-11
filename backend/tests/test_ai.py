@@ -131,7 +131,6 @@ def _seed_incident_context(db_session, *, description="Database connection failu
 
 def _investigation_payload(incident_id: str, evidence_id: str) -> dict:
     return {
-        "incident_id": incident_id,
         "summary": "The incident is associated with elevated database connection errors.",
         "confirmed_facts": [
             {"fact": "The alert measured 14 errors against a threshold above 10.", "evidence_refs": [evidence_id]}
@@ -201,7 +200,7 @@ def test_chat_with_incident_context_includes_related_records_and_untrusted_warni
         "conversation_history": [{"role": "user", "content": "Look at the latest alert."}],
     })
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     result = response.json()
     assert str(incident.id) in result["context_summary"]
     assert "1 event, 1 alert, 1 related sessions; 1 session logs included" in result["context_summary"]
@@ -243,13 +242,107 @@ def test_investigation_returns_grounded_structured_result_without_database_mutat
 
 def test_investigation_rejects_evidence_reference_not_in_context(client, db_session):
     incident, *_ = _seed_incident_context(db_session)
+    calls = 0
     def handler(_request):
+        nonlocal calls
+        calls += 1
         content = json.dumps(_investigation_payload(str(incident.id), "invented-id"))
         return httpx.Response(200, json=_provider_response(content))
     _install_provider(client, handler)
     response = client.post(f"/api/v1/ai/incidents/{incident.id}/investigate")
     assert response.status_code == 502
     assert response.json()["detail"]["code"] == "ai_ungrounded_investigation_response"
+    assert calls == 2
+
+
+def test_investigation_accepts_markdown_wrapped_json_and_retries_once(client, db_session):
+    incident, _service, _event, alert, *_ = _seed_incident_context(db_session)
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        calls += 1
+        prompt = json.loads(request.content)["messages"][-1]["content"]
+        if calls == 1:
+            assert "JSON Schema" in prompt and '"confidence":0.0' in prompt
+            return httpx.Response(200, json=_provider_response("not structured output"))
+        assert "previous output did not validate" in prompt
+        payload = _investigation_payload(str(incident.id), str(alert.id))
+        payload["summary"] = 'Keep this quoted punctuation: ",}".'
+        serialized = json.dumps(payload)
+        content = "```json\n" + serialized[:-1] + ",}\n```\n"
+        return httpx.Response(200, json=_provider_response(content))
+
+    _install_provider(client, handler)
+    response = client.post(f"/api/v1/ai/incidents/{incident.id}/investigate")
+    assert response.status_code == 200, response.text
+    assert response.json()["incident_id"] == str(incident.id)
+    assert response.json()["summary"] == 'Keep this quoted punctuation: ",}".'
+    assert calls == 2
+
+
+@pytest.mark.parametrize("content", [
+    # Required top-level fields are not silently filled with empty defaults.
+    json.dumps({"summary": "Incomplete", "confidence": 0.2}),
+    # Strict output models reject strings where a numeric confidence is required.
+    json.dumps({
+        "summary": "Incomplete typed response",
+        "confirmed_facts": [], "root_cause_hypotheses": [], "supporting_evidence": [],
+        "recommended_investigation_steps": [], "recommended_recovery_actions": [],
+        "confidence": "0.2", "limitations": [],
+    }),
+    # Malformed JSON receives one bounded regeneration attempt.
+    '{"summary": "unfinished"',
+])
+def test_investigation_rejects_invalid_schema_after_one_retry(client, db_session, content):
+    incident, *_ = _seed_incident_context(db_session)
+    calls = 0
+
+    def handler(_request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=_provider_response(content))
+
+    _install_provider(client, handler)
+    response = client.post(f"/api/v1/ai/incidents/{incident.id}/investigate")
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "ai_invalid_investigation_response"
+    assert "required evidence schema" in response.json()["detail"]["detail"]
+    assert calls == 2
+
+
+def test_investigation_empty_provider_response_is_clear_and_not_retried(client, db_session):
+    incident, *_ = _seed_incident_context(db_session)
+    calls = 0
+
+    def handler(_request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=_provider_response("  "))
+
+    _install_provider(client, handler)
+    response = client.post(f"/api/v1/ai/incidents/{incident.id}/investigate")
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "ai_invalid_provider_response"
+    assert calls == 1
+
+
+def test_investigation_provider_failure_is_sanitized_and_not_retried(client, db_session):
+    incident, *_ = _seed_incident_context(db_session)
+    calls = 0
+
+    def handler(_request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(429, json={"error": {"message": "private provider detail"}})
+
+    _install_provider(client, handler)
+    response = client.post(f"/api/v1/ai/incidents/{incident.id}/investigate")
+    assert response.status_code == 429
+    assert response.json()["detail"]["code"] == "ai_provider_rate_limited"
+    assert "private provider detail" not in response.text
+    assert "test-openrouter-secret" not in response.text
+    assert calls == 1
 
 
 def test_missing_incident_returns_404_for_chat_and_investigation(client):

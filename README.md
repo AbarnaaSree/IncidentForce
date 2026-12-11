@@ -1,117 +1,159 @@
 # IncidentForce
 
-**Graph-Powered Autonomous AI Incident Response Platform** — Hackathon MVP
+**Evidence-led incident response, shared operational context, and human-governed actions.**
 
----
+IncidentForce brings incident intake, website monitoring, agent-session tracking, investigation guidance, team permissions, approvals, and audit history into one workspace. It is an operational coordination platform for SRE and incident-response teams—not a monitoring vendor, autonomous recovery engine, or graph-query product.
 
-## 1. Overview
+## Project status
 
-IncidentForce is a graph-powered autonomous AI incident response platform that detects, investigates, understands, and helps resolve IT incidents using multiple specialized AI agents.
+| Area | Status |
+|---|---|
+| Backend | M1–M10 implementation is present; SQLite/Alembic, FastAPI, and Relate outbox integration are in place. |
+| Frontend | React and TypeScript workspace with dashboard, incident, session, website, AI, governance, report, team, and graph-explorer routes. |
+| AI | OpenRouter chat and structured, evidence-referenced incident investigations. Advisory only. |
+| Tests | 328 backend tests passed; 36 AI tests passed. TypeScript and production build passed. |
+| Demo | **Ready with limitations.** HTTP integration flows were exercised; full browser-based visual and console verification was not completed. |
+| Production | Not production-ready until edge login rate limiting and deployment-specific storage, backup, and process checks are in place. |
 
-The central concept is that multiple AI agents collaborate through **shared, persistent graph memory powered by Relate**. Every agent can access relevant incident context, service dependencies, historical incidents, investigation evidence, previous resolutions, and lessons learned.
+Last reviewed: **December 11, 2026**.
 
-IncidentForce behaves like an intelligent incident response team — not a basic chatbot, monitoring dashboard, or collection of independent agents.
+The implementation deliberately separates recommendations from execution. Specialized agents do not yet autonomously investigate, change state, or run recovery. The application does not expose a Relate graph-read API, and website monitoring is limited to registered URL checks rather than general infrastructure metrics or third-party alert integrations.
 
----
+## What IncidentForce enables
 
-## 2. Problem Statement
+1. Accept incident records through an authenticated API and detect same-team duplicates with fingerprints and idempotency keys.
+2. Register URLs for scheduled HTTP/HTTPS checks and review recorded check history.
+3. Track sessions for the registered agent types, associate sessions with incidents, and retain lifecycle logs and reports.
+4. Inspect the capability registry and validate capability/permission metadata.
+5. Ask OpenRouter for general response guidance or request a structured incident investigation grounded in bounded SQLite records.
+6. Create team-scoped approval requests and record an authorized human decision.
+7. Review notifications, operational summaries, and audit history.
+8. Access permitted backend operations through the web app, Python CLI, or read-only/advisory MCP tools.
 
-Modern incident response is fragmented. Teams juggle alerts from monitoring tools, logs from multiple services, deployment histories, and tribal knowledge stored in wikis or ticket comments. When an incident strikes, responders must manually correlate signals across disconnected systems, often repeating past mistakes because previous incident context is hard to find.
+IncidentForce does not connect to an external monitoring platform by default. Monitoring checks registered websites; incident records may also be submitted by a trusted integration using the incident API.
 
-IncidentForce solves this by:
+## Architecture
 
-- **Persisting all incident knowledge in a connected graph** (Relate) that survives application restarts and is inspectable by judges/evaluators.
-- **Letting five specialized AI agents collaborate** through shared graph memory rather than operating as independent chatbots.
-- **Requiring explicit human approval** before any sensitive recovery action.
-- **Demonstrating a complete end-to-end incident workflow** in a simulated e-commerce environment.
+```mermaid
+flowchart LR
+  Human[Responder] --> Web[React + TypeScript workspace]
+  Integrations[Monitoring or operator clients] -->|Authenticated REST| API[FastAPI]
+  CLI[Python CLI] -->|HTTP client| API
+  MCP[Local stdio MCP server] -->|HTTP client| API
+  Web -->|HTTP / Vite proxy in development| API
 
----
+  API --> Incidents[Incident ingestion and lifecycle]
+  API --> Sessions[Agent session lifecycle]
+  API --> Websites[Website monitoring API]
+  API --> Governance[Teams, approvals, audit, notifications]
+  API --> AI[Advisory AI endpoints]
 
-## 3. Solution & Key Features
+  Incidents --> SQLite[(SQLite operational source of truth)]
+  Sessions --> SQLite
+  Websites --> SQLite
+  Governance --> SQLite
+  Websites --> Scheduler[Background monitoring scheduler]
+  Scheduler --> Websites
 
-### Planned Capabilities (MVP Roadmap)
+  Incidents --> Outbox[GraphSyncOutbox]
+  Outbox --> Writer[Single Relate writer thread]
+  Writer --> Relate[(Embedded Relate graph projection)]
 
-| Feature | Description | Status |
-|---|---|---|
-| Incident ingestion & detection | Accept simulated alerts/events; create incident records with duplicate detection. | **Implemented (M2)** |
-| Agent Session Management | Generic session lifecycle for all agents (triage, investigation, RCA, resolution, communication). Validated transitions, append-only logs, reports, actor attribution. | **Implemented (M3)** |
-| Triage Agent | Classify incident, set severity/priority, identify affected services. | Planned |
-| Investigation Agent | Gather logs/metrics/alerts/deployments; build evidence timeline. | Planned |
-| Root Cause Analysis Agent | Correlate evidence + graph relationships; identify likely root cause with confidence. | Planned |
-| Resolution Agent | Recommend and execute safe recovery actions with approval gates. | Planned |
-| Human approval gate | Require explicit approval before sensitive recovery actions. | Planned |
-| Communication Agent | Generate summaries, status updates, technical reports. | Planned |
-| Relate Graph Memory | Persistent, connected graph of incidents, services, deployments, evidence, root causes, resolutions, lessons. | **Implemented (M1)** |
-| Dedicated graph-writer thread | Serialized background thread owning the single thread-bound Relate connection; API threads submit graph-sync work via a queue/Future, avoiding WrongThread. | **Implemented (M2)** |
-| SQLite Application DB | Structured incident records, services, alerts, incident events, GraphSyncOutbox, idempotency keys, and agent sessions.| **Implemented (M2)** |
-| FastAPI API endpoints | POST/GET/PATCH incident endpoints with lifecycle transitions and duplicate detection (201/200 semantics). | **Implemented (M2)** |
-| Session API endpoints | POST/GET session lifecycle, logs, and report endpoints with validated transitions. | **Implemented (M3)** |
-| OpenRouter AI assistant | Advisory chat and evidence-grounded incident investigation via OpenRouter. | **Implemented (M7)** |
-| Frontend dashboard | React + TypeScript + Vite operations UI for incidents, sessions, and website monitoring. | **Implemented (M6)** |
-| Knowledge accumulation | Lessons learned and resolutions stored in Relate across incidents. | Planned (M7) |
-
-### Implemented Today
-
-- **M1 — Relate graph memory integration** using the official `relate-db` Python SDK (v1.5.0).
-  - Persistent graph store (`./data/incidentforce.rl`) that survives application restarts.
-  - Node and relationship creation via Cypher 25 (`CREATE`, `MERGE`).
-  - Graph querying and traversal (e.g., Incident → AFFECTS → Service, Evidence → SUPPORTS → Incident).
-  - Idempotent writes using `MERGE` (no duplicate entities on re-ingestion).
-  - Independent graph inspection via the Python API (`inspect_graph.py`).
-  - **7/7 pytest tests passing** (`test_relate_connection.py`, `test_relate_persistence.py`).
-- **M2 — SQLite application layer & incident ingestion.**
-  - SQLite application DB: incidents, services, incident events, GraphSyncOutbox, idempotency keys.
-  - FastAPI API endpoints: `POST /api/v1/incidents`, `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}`, `GET /api/v1/incidents/{id}/events`, `PATCH /api/v1/incidents/{id}/status`.
-  - Incident fingerprinting and duplicate detection (new incident → `201`; duplicate → `200` returning the existing incident).
-  - Lifecycle status transitions with validation (`detected → acknowledged → investigating → identified → awaiting_approval → resolving → resolved`).
-  - Audit logging of incident creation and status changes.
-  - GraphSyncOutbox for reliable SQLite → Relate synchronization (create_node, create_edge, create_alert).
-  - Dedicated graph-writer thread owning the single thread-bound Relate connection; API threads submit graph-sync work via a queue/Future, avoiding WrongThread errors.
-  - FastAPI lifespan starts/stops the graph writer and recovers pending outbox events on startup.
-  - **64/64 pytest tests passing** (M1 + M2).
-  - MVP scenario script: `python backend/scripts/run_mvp_scenario.py` — all 13 steps pass.
-- **M3 — Agent Session Management.**
-  - Generic session lifecycle for all five agent types (triage, investigation, RCA, resolution, communication).
-  - Validated state machine: `created → running → paused/resume → stopped/completed/failed` with terminal state protection.
-  - FastAPI endpoints: `POST /api/v1/sessions`, `GET /api/v1/sessions`, `GET /api/v1/sessions/{id}`, `POST /api/v1/sessions/{id}/start|pause|resume|stop|complete|fail`, `GET /api/v1/sessions/{id}/logs`, `GET /api/v1/sessions/{id}/report`.
-  - Append-only session logs with actor attribution stored in `log_metadata`.
-  - Session reports with timezone-safe duration calculation, log count, and typed event history.
-  - Agent type validation against supported types.
-  - Failure transition validation before modifying session state.
-  - SQLite-only persistence (no separate Relate connection or graph writer).
-  - **58/58 dedicated session tests passing** (34 original + 24 new targeted tests).
-  - **122/122 total backend tests passing** (M1 + M2 + M3).
-
-### Not Yet Implemented
-
-The following capabilities are planned and have not yet been implemented:
-
-- Specialized AI agent execution (Triage, Investigation, RCA, Resolution, Communication).
-- Specialized AI agent execution beyond the existing session lifecycle.
-- End-to-end deployment and production hardening.
-
-The M6 frontend includes the dashboard, incident and session operations, website monitoring controls, report views, and honest unavailable states where APIs are not exposed. See `M6_REPORT.md` for implementation details and verification limits.
-
-### M7 — AI Assistant
-
-The backend exposes `POST /api/v1/ai/chat` for advisory incident-response questions and `POST /api/v1/ai/incidents/{incident_id}/investigate` for structured, evidence-referenced analysis. Incident investigations use bounded SQLite records for events, alerts, related sessions/logs, and websites only when an event payload contains an explicit website ID. The AI cannot modify incident/session/website data or execute recovery. Graph context is not queried because no graph query API is exposed. See `backend/M7_REPORT.md` for contracts, safety behavior, and test coverage.
-
-### M8 — CLI and MCP interfaces
-
-M8 provides a Python `incidentforce` command and a local stdio `incidentforce-mcp` server. Both use the same `httpx` client to read existing IncidentForce API resources and call the M7 advisory AI endpoints. They do not connect to SQLite or Relate directly. MCP exposes read tools plus advisory AI chat/investigation; it has no session lifecycle, incident status, website mutation/check, shell, SQL, filesystem, or recovery tools.
-
-Install the project interfaces from the repository root after installing the Python dependencies:
-
-```powershell
-python -m pip install -r backend/requirements.txt
-python -m pip install -e .
-incidentforce --help
-incidentforce-mcp
+  AI --> Context[Bounded, read-only SQLite context]
+  Context --> OpenRouter[OpenRouter chat completions]
+  OpenRouter --> AI
 ```
 
-Configure `INCIDENTFORCE_API_URL` (default `http://localhost:8000`) and optional `INCIDENTFORCE_TIMEOUT` (default 20 seconds, maximum 300). The CLI also accepts global `--api-url`, `--timeout`, and `--json` options. After M9, set `INCIDENTFORCE_API_TOKEN` and `INCIDENTFORCE_TEAM_ID` for authenticated operations. Set environment variables in the shell or MCP client; `.env.example` lists the names.
+The web UI, CLI, and MCP call the FastAPI API. CLI and MCP use a shared HTTP client; they do not open SQLite or Relate directly. AI context is assembled from bounded, related operational records in SQLite. Relate is not queried by the current AI workflow or Graph Explorer.
 
-Examples:
+## How Relate is used
+
+SQLite is the operational source of truth for incidents, teams, sessions, monitoring checks, approvals, notifications, and audit events. Incident changes write outbox records in the same SQLite transaction. A dedicated writer thread serializes graph synchronization through the one thread-bound Relate connection. Pending outbox work is recovered at startup and retried through the existing synchronization service.
+
+The current graph projection contains incident nodes and, when an incident resolves to a known service, service nodes and `AFFECTS` relationships. It is a synchronization target, not a second operational database. Agent sessions, approvals, and AI findings are not currently available through graph traversal in the app.
+
+Relate is embedded and enforces a single writer per store. Run one backend worker/process per Relate store. The frontend Graph Explorer is an honest capability page: it explains that a read-only graph API is not available and does not fabricate graph results.
+
+## Agent sessions and capabilities
+
+Sessions are durable operational records, not autonomous agent executions. Supported registry types are `triage`, `investigation`, `rca`, `resolution`, `communication`, and `website_monitoring`.
+
+Each session has a validated lifecycle (`created`, `running`, `paused`, `stopped`, `completed`, or `failed`), an optional incident association, append-only logs, and a report with duration and log counts. A session record does not itself launch an agent process or grant it tools. The capability registry describes available agent types/capabilities and can validate declared permissions; it is not an execution runtime.
+
+## Incident management and website monitoring
+
+### Incidents
+
+The incident API accepts title, source, severity, priority, optional service, description, fingerprint, and idempotency key. Duplicate detection is team-scoped. Incident lifecycle changes are validated and written with event history. SQLite commits the incident and its graph outbox work together.
+
+Lifecycle states are `detected`, `acknowledged`, `investigating`, `identified`, `awaiting_approval`, `resolving`, `resolved`, and `failed`, with allowed transitions enforced by the API. Incident event history is retained in SQLite.
+
+### Website monitoring
+
+Teams can register HTTP/HTTPS URLs, configure intervals/timeouts and expected response behavior, enable or disable checks, and view check history and status. A background scheduler performs bounded concurrent checks. Website failures/recovery can connect to the incident lifecycle and notifications. URL validation rejects unsafe destinations, checks DNS results, pins connections to validated addresses, revalidates redirects, and bounds response size and redirect count.
+
+There is no general host, cloud-resource, log-stream, or metric-threshold collector. Integrations that need to submit alerts must use the authenticated incident API.
+
+## AI-powered investigation
+
+The backend calls the OpenRouter-compatible chat completions API. `OPENROUTER_MODEL` is configurable; `.env.example` defaults to `openrouter/free`. A free model such as `nvidia/nemotron-3.5-lightning:free` can be selected in deployment configuration. OpenRouter availability and free-model routing can vary.
+
+The AI Assistant supports:
+
+- General advisory chat, optionally including context for one incident.
+- Structured incident investigation with a summary, confirmed facts, root-cause hypotheses, supporting evidence, investigation steps, recovery recommendations, confidence, and limitations.
+- Exact evidence IDs for each structured finding, validated against the records actually included in that request.
+- Strict schema validation, JSON/code-fence parsing, and one bounded retry for malformed, schema-invalid, or ungrounded output.
+
+Context is read-only and bounded: the incident, related service, recent incident events and alerts, linked sessions/logs, and websites only when an incident event explicitly contains a matching website ID. Unrelated records are excluded. The graph is not queried. Evidence and conversation content are treated as untrusted data. Provider failures return sanitized errors; provider keys stay on the backend.
+
+**Demo investigation:** `Test Database Connection Failure` was a manually created dashboard-verification incident, not a real database outage. In the successful investigation verification, the AI cited the incident, event, session, and session-log evidence it received and did not invent a database failure cause. Its findings were advisory and did not change incident or session state.
+
+Recovery recommendations are text for human review. The AI has no recovery executor, and neither approvals nor MCP calls execute recovery.
+
+## Team collaboration and governance
+
+Authentication uses bcrypt password hashes and HS256 bearer access tokens. The first account bootstraps the initial owner; later users join through expiring invitation tokens, which an authorized team member must deliver manually. The API supports team creation, membership/role management, invitations, and ownership transfer.
+
+| Role | Summary |
+|---|---|
+| Owner | Team administration, operational access, approval review, reports, and audit. |
+| Admin | Member administration, operational access, approval review, reports, and audit. |
+| Operator | Operational writes, approval requests, and permitted reports. |
+| Viewer | Read-only operational access and reports. |
+
+Requests carry the selected team in `X-IncidentForce-Team`. Backend authorization and query scoping enforce current membership. Notifications are in-app and team-linked notifications are filtered by current membership. Audit records are append-only through the application API.
+
+Approval records capture a request and a human decision. Approving a request does not invoke a session action, change an incident, or run recovery. Invitations are not delivered by email/SMS, and notifications are not pushed through external delivery services.
+
+## Reports and observability
+
+- The operations report aggregates incident, session, website/check, and approval information from SQLite and supports JSON/CSV export.
+- Session reports summarize lifecycle duration and recorded logs.
+- Audit history records supported authentication, team, incident, session, website, approval, and report events.
+- In-app notifications cover supported incident, session, monitoring, membership, and approval events.
+- `GET /health` reports application health and Relate synchronization state; it is not a complete external-provider readiness check.
+
+## API reference
+
+The interactive OpenAPI page is available at `/docs` when the backend is running. Main route groups include:
+
+| Route group | Examples |
+|---|---|
+| Health | `GET /health` |
+| Auth and teams | `/api/v1/auth/*`, `/api/v1/teams/*` |
+| Incidents | `POST|GET /api/v1/incidents`, `GET /{id}`, `GET /{id}/events`, `PATCH /{id}/status` |
+| Sessions | `POST|GET /api/v1/sessions`, lifecycle actions, logs, and reports |
+| Websites | CRUD under `/api/v1/websites`, manual check, status, and check history |
+| Capabilities | `/api/v1/capabilities` and `/api/v1/capabilities/agents` |
+| AI | `POST /api/v1/ai/chat`, `POST /api/v1/ai/incidents/{id}/investigate` |
+| Governance | Team approvals, operations reports, audit, and `/api/v1/notifications` |
+
+## CLI and MCP
+
+Both interfaces use the existing HTTP API client and respect the backend’s authentication and team access controls. Set `INCIDENTFORCE_API_URL`, `INCIDENTFORCE_API_TOKEN`, and `INCIDENTFORCE_TEAM_ID` for protected operations; set `INCIDENTFORCE_TIMEOUT` to override the default timeout.
+
+CLI examples:
 
 ```powershell
 incidentforce health
@@ -121,775 +163,203 @@ incidentforce ai chat --message "Summarize the evidence" --incident-id <incident
 incidentforce ai investigate <incident-id>
 ```
 
-For MCP clients, configure the installed entry point as a stdio subprocess. Use the absolute path to the executable in the active environment when it is not on `PATH`:
+The MCP server runs over local stdio and exposes 17 typed tools: health; incident list/detail/events; session list/detail/logs/report; website list/detail/check history; capability list/detail; agent-type list/detail; and advisory AI chat/investigation. It has no incident/session/website mutation, shell, SQL, filesystem, arbitrary URL-fetch, graph-query, or recovery-execution tools. AI tools make provider requests but remain advisory.
 
-```json
-{
-  "mcpServers": {
-    "incidentforce": {
-      "command": "incidentforce-mcp",
-      "args": [],
-      "env": {
-        "INCIDENTFORCE_API_URL": "http://localhost:8000",
-        "INCIDENTFORCE_TIMEOUT": "20"
-      }
-    }
-  }
-}
-```
+Configure an MCP host to launch `incidentforce-mcp` as a local subprocess. Do not expose it as an unauthenticated network service. See [backend/M8_REPORT.md](backend/M8_REPORT.md) for command options and tool/API mappings.
 
-The MCP server provides health, incident/event, session/log/report, website/check-history, capability/agent-type, AI chat, and AI investigation tools. Its outputs are bounded. AI results are advisory and do not perform recovery. MCP remains read-only and advisory. See [backend/M8_REPORT.md](backend/M8_REPORT.md) for the complete command/tool list, API mappings, security limits, and verification results.
+## Screenshots
 
-### M9 — Authentication and team governance
+No application screenshots are currently included in the repository. These are placeholders; add real captures here after taking them from a running build. No sample or mock UI is presented as a screenshot.
 
-The backend now supports first-owner bootstrap, sign-in, expiring bearer tokens, logout revocation, team membership and role management, team-scoped incidents/sessions/websites, approval requests, reports, in-app notifications, and append-only audit records. Existing SQLite data is retained by the additive Alembic migration; unassigned legacy incidents, sessions, and websites are associated with the first owner’s workspace on bootstrap. Relate remains on its existing outbox and dedicated graph-writer architecture.
+### Overview dashboard
 
-Set `INCIDENTFORCE_SECRET_KEY` to a random secret of at least 32 characters before starting the service. The application starts without it, but authentication endpoints return a configuration error. `INCIDENTFORCE_ACCESS_TOKEN_MINUTES` defaults to 480 and accepts 5–1440 minutes. Open account creation is limited to the initial owner; subsequent accounts join through a one-time, seven-day team invitation. Invitation tokens are returned to the authorized inviter for manual delivery; no email/SMS/push delivery is implemented.
+> Screenshot placeholder — add a capture of the live operations overview.
 
-Roles: Owner can manage the team and review approvals; Admin can manage members and operational resources; Operator can manage permitted operational resources and request approvals; Viewer is read-only with report access. Backend checks enforce team membership and role permissions. Select a team with the `X-IncidentForce-Team` request header. For CLI and MCP, configure `INCIDENTFORCE_API_TOKEN` and `INCIDENTFORCE_TEAM_ID`; MCP still exposes no write or recovery tools.
+### Incident management
 
-Example API flow:
+> Screenshot placeholder — add the live incident queue and an incident detail view.
 
-```text
-POST /api/v1/auth/register                 # first owner only
-POST /api/v1/auth/login
-GET  /api/v1/auth/me
-POST /api/v1/teams/{team_id}/invitations   # manual one-time invite token
-POST /api/v1/auth/accept-invitation
-POST /api/v1/teams/{team_id}/approvals
-POST /api/v1/teams/{team_id}/approvals/{approval_id}/decision
-GET  /api/v1/teams/{team_id}/reports/operations?export=json|csv
-GET  /api/v1/teams/{team_id}/audit
-GET  /api/v1/notifications
-```
+### Agent sessions
 
-Approval only records a human decision; it does not execute recovery. Reports aggregate current SQLite records. Notifications are stored in SQLite and delivered in-app only. M9 does not add MFA, external identity federation, email delivery, per-user rate limiting, or production secret provisioning. Before deployment, set a strong private signing secret, keep the API behind a trusted network/authenticated ingress, and rotate secrets through deployment configuration. See [backend/M9_REPORT.md](backend/M9_REPORT.md) for implementation details and verified checks.
+> Screenshot placeholder — add the session list and a session lifecycle/report view.
 
----
+### Website monitoring
 
-## 4. Why Relate?
+> Screenshot placeholder — add registered websites and recorded check history.
 
-Relate is an embedded Cypher graph database (relatedb.ai, v1.5.0) written in Rust with a Python binding distributed as the `relate-db` PyPI package. It is **mandatory core technology** for IncidentForce, not an optional integration.
+### Graph Explorer
 
-### Role as Persistent Shared Graph Memory
+> Screenshot placeholder — capture the current honest unavailable/read-API state.
 
-Relate serves as the shared, durable knowledge layer that all AI agents read from and write to:
+### AI investigation
 
-- **Incident investigation:** Start at an `Incident` node → traverse `HAS_EVIDENCE` to `Evidence` nodes → `COLLECTED_BY` to agents → build a timeline.
-- **Service dependency traversal:** Start at a `Service` → traverse `DEPENDS_ON` transitively to find blast radius (e.g., Orders → Payment → DB).
-- **Historical incident retrieval:** Traverse `SIMILAR_TO` to prior incidents → `RESOLVES` to prior `Resolution` nodes for reuse.
-- **Root cause correlation:** Traverse `SUPPORTS`/`INDICATES` from `Evidence` to `Root Cause` → `IDENTIFIED_BY` agent → confidence scoring.
-- **Resolution recommendations:** Traverse from current incident → similar prior incidents → executed resolutions.
-- **Knowledge accumulation:** After each incident, write a `Lesson` node with `LEARNED_FROM` → future incidents traverse lessons via `APPLIES_TO` to involved services.
+> Screenshot placeholder — add a successful evidence-grounded investigation and its limitations.
 
-### Persistence & Inspectability
+### Approval inbox
 
-- A store is a single `.rl` file, a directory, or `:memory:` (in-memory only).
-- Durability uses a fsync'd write-ahead log (WAL) plus Parquet checkpoints; default mode `full` acknowledges a commit only after the WAL is synced.
-- The graph survives application restarts when opened against a `.rl` file or directory.
-- Judges can inspect the stored graph **independently of the application** via the Python API or the `relate` CLI.
+> Screenshot placeholder — add a pending request and its human decision controls.
 
-### Concurrency Model (Important)
+### Reports and audit
 
-Relate enforces **one writer per process per store**. A second process attempting to write to the same store fails with `storage locked` (exit code 5). The Python connection is thread-bound (`WrongThread` if used from another thread). Write-write conflicts are retryable but Relate does **not** auto-retry — the client must retry.
+> Screenshot placeholder — add an operational summary and audit activity view.
 
-**Design implication:** IncidentForce runs as a single FastAPI process that is the sole writer to Relate. All agent graph writes are serialized through a single `RelateRepository` connection. SQLite handles task ownership, locking, and coordination — Relate persists knowledge; it is not a coordination layer.
+### Team collaboration
 
----
+> Screenshot placeholder — add team membership, roles, and invitation controls.
 
-## 5. Architecture Overview
+## Technology stack
 
-```mermaid
-flowchart TD
-    subgraph External["External / Simulated Sources"]
-        SIM[Simulated Monitoring / Alerts]
-        DEPLOY[Simulated Deployment Pipeline]
-        USER[(Human Operator)]
-    end
-
-    subgraph Frontend["Frontend — React + TS + Vite (Planned)"]
-        DASH[Incident Dashboard]
-        GRAPH_VIEW[Graph Knowledge Visualization]
-        APPROVAL_UI[Human Approval Interface]
-        REPORT_VIEW[Incident Reports]
-    end
-
-    subgraph API["Backend — FastAPI (Python)"]
-        INGEST[Incident Ingestion & Detection]
-        ORCH[Agent Orchestrator]
-        AUTH[Auth & API Gateway]
-        AUDIT[Audit Log]
-    end
-
-    subgraph Agents["Specialized AI Agents (Planned)"]
-        TRIAGE[Triage Agent]
-        INVEST[Investigation Agent]
-        RCA[Root Cause Analysis Agent]
-        RESOLVE[Resolution Agent]
-        COMM[Communication Agent]
-    end
-
-    subgraph Memory["Memory & Persistence"]
-        RELATE[(Relate — Persistent Graph Memory)]
-        SQLITE[(SQLite — Application DB)]
-    end
-
-    subgraph Models["AI Model Provider (Planned)"]
-        OR[OpenRouter — Free Model]
-    end
-
-    SIM --> INGEST
-    DEPLOY --> INGEST
-    INGEST --> ORCH
-    INGEST --> SQLITE
-    INGEST --> RELATE
-
-    ORCH --> TRIAGE
-    ORCH --> INVEST
-    ORCH --> RCA
-    ORCH --> RESOLVE
-    ORCH --> COMM
-
-    TRIAGE --> RELATE
-    INVEST --> RELATE
-    RCA --> RELATE
-    RESOLVE --> RELATE
-    COMM --> RELATE
-
-    TRIAGE --> SQLITE
-    INVEST --> SQLITE
-    RCA --> SQLITE
-    RESOLVE --> SQLITE
-    COMM --> SQLITE
-
-    TRIAGE --> OR
-    INVEST --> OR
-    RCA --> OR
-    RESOLVE --> OR
-    COMM --> OR
-
-    RESOLVE --> APPROVAL_UI
-    USER --> APPROVAL_UI
-    APPROVAL_UI --> ORCH
-
-    ORCH --> DASH
-    ORCH --> GRAPH_VIEW
-    ORCH --> REPORT_VIEW
-
-    DASH --> SQLITE
-    GRAPH_VIEW --> RELATE
-    REPORT_VIEW --> SQLITE
-    REPORT_VIEW --> RELATE
-
-    AUTH --> ORCH
-    AUDIT --> SQLITE
-
-    linkStyle default stroke-width:2px
-    style RELATE fill:#e1f5e1,stroke:#2e7d32,stroke-width:3px
-    style SQLITE fill:#e3f2fd,stroke:#1565c0,stroke-width:3px
-```
-
-### SQLite vs Relate — Separate Responsibilities
-
-| | SQLite | Relate |
-|---|---|---|
-| **Purpose** | Operational source of truth | Semantic knowledge graph |
-| **Stores** | Incident records, services, alerts, incident events, GraphSyncOutbox, idempotency keys, agent sessions, session logs, and session lifecycle data. | Nodes and edges: incidents, services, deployments, evidence, root causes, resolutions, lessons |
-| **Optimized for** | Transactional reads/writes, structured queries | Graph traversal (dependency chains, evidence→cause chains, similar-incident lookup) |
-| **Answers** | "What is the status of incident X?" | "What services does this incident affect? What evidence supports the root cause? What similar incidents were resolved how?" |
-
-**Rule:** Never duplicate source of truth. SQLite is the operational source; Relate is the knowledge/graph projection. Synchronization is unidirectional: SQLite → Relate on state transitions.
-
----
-
-## 6. Graph Data Model & Relationships
-
-### Node Entities
-
-| Label | Key Properties |
+| Component | Technology |
 |---|---|
-| `Service` | `id`, `name`, `description`, `owner_team`, `criticality`, `status`, `created_at`, `updated_at` |
-| `Incident` | `id`, `title`, `description`, `severity`, `priority`, `status`, `source`, `fingerprint`, `detected_at`, `resolved_at`, `created_at`, `updated_at` |
-| `Alert` | `id`, `source`, `metric`, `threshold`, `value`, `triggered_at`, `severity`, `created_at` |
-| `Deployment` | `id`, `service_id`, `version`, `commit_sha`, `deployed_at`, `status`, `created_at` |
-| `Agent` | `id`, `name`, `role`, `version`, `last_run_at`, `created_at` |
-| `Evidence` | `id`, `type`, `source`, `content`, `timestamp`, `confidence`, `collected_by_agent_id`, `created_at` |
-| `RootCause` | `id`, `title`, `description`, `likelihood`, `confidence`, `identified_by_agent_id`, `identified_at`, `created_at` |
-| `Resolution` | `id`, `title`, `description`, `action_type`, `status`, `recommended_by_agent_id`, `approved_by`, `approved_at`, `executed_at`, `created_at` |
-| `Lesson` | `id`, `title`, `description`, `category`, `applicability`, `learned_from_incident_id`, `created_by_agent_id`, `created_at` |
+| Runtime | Python 3.11+ |
+| API | FastAPI 0.115, Uvicorn |
+| Data access and migrations | SQLAlchemy 2.0, Alembic, SQLite |
+| Graph projection | `relate-db` Python SDK 1.5.0 |
+| Authentication | PyJWT, bcrypt, Pydantic 2.12+ |
+| AI provider | OpenRouter-compatible Chat Completions API; model selected by configuration |
+| Frontend | React 19, TypeScript 7, Vite 8 |
+| CLI and agent protocol | Typer and MCP Python SDK 2.3.0 |
 
-### Relationship Types
+See `backend/requirements.txt`, `pyproject.toml`, and `frontend/package.json` for version constraints and lockfiles.
 
-| Edge Type | Source → Target | Meaning |
-|---|---|---|
-| `AFFECTS` | Incident → Service | Incident impacts this service |
-| `DEPENDS_ON` | Service → Service | Service depends on another service |
-| `CHANGED` | Deployment → Service | Deployment changed this service |
-| `TRIGGERED_BY` | Incident → Alert | Alert triggered this incident |
-| `COLLECTED_BY` | Evidence → Agent | Agent collected this evidence |
-| `SUPPORTS` | Evidence → RootCause | Evidence supports this root cause |
-| `INDICATES` | Alert → RootCause | Alert indicates this root cause |
-| `IDENTIFIED_BY` | RootCause → Agent | Agent identified this root cause |
-| `RECOMMENDED_BY` | Resolution → Agent | Agent recommended this resolution |
-| `RESOLVES` | Resolution → Incident | Resolution resolves this incident |
-| `LEARNED_FROM` | Lesson → Incident | Lesson learned from this incident |
-| `APPLIES_TO` | Lesson → Service | Lesson applies to this service |
-| `SIMILAR_TO` | Incident → Incident | Incidents are similar (historical matching) |
-| `HAS_EVIDENCE` | Incident → Evidence | Incident has this evidence |
-| `HAS_ROOT_CAUSE` | Incident → RootCause | Incident has this root cause candidate |
+## Testing and verification
 
-### Graph Schema Diagram
+Automated verification in the project environment:
 
-```mermaid
-graph TD
-    S1[Service: Payment]:::service
-    S2[Service: Orders]:::service
-    S3[Service: Cart]:::service
+- `python -m pytest backend/tests/test_ai.py -q` — **36 passed**.
+- `python -m pytest backend/tests -q` — **328 passed**, 11 existing warnings.
+- `npx tsc -b` — passed with no TypeScript errors.
+- `npm run build` — passed; Vite transformed 2,245 modules.
+- `git diff --check` — passed.
 
-    S2 -->|DEPENDS_ON| S1
-    S3 -->|DEPENDS_ON| S1
+HTTP integration verification exercised backend health, registration/login, team-scoped requests, incidents/events, sessions/logs/reports, website listing, approvals, operations reports, audit, notifications, and CORS. The Vite development server served the app shell and registered SPA paths. This was an HTTP integration check, not a full browser-driven visual or browser-console pass. A live synthetic-context request to the configured free OpenRouter model was inspected for structured JSON shape without printing provider content or secrets. The demo investigation described above was separately verified as a successful advisory investigation.
 
-    INC[Incident: Payment DB Failure]:::incident
-    INC -->|AFFECTS| S1
-    INC -->|AFFECTS| S2
+Existing test warnings include Starlette/AnyIO deprecations, SQLAlchemy identity-conflict warnings in constraint tests, and Alembic `path_separator` deprecations. The tests mock external provider HTTP where appropriate; model availability, quota, and third-party uptime are not guaranteed by the test suite.
 
-    ALT[Alert: DB Latency Spike]:::alert
-    ALT -->|TRIGGERED_BY| INC
+## Security and limitations
 
-    DEP[Deployment: v2.3.1 Payment]:::deployment
-    DEP -->|CHANGED| S1
+- Set a private `INCIDENTFORCE_SECRET_KEY` of at least 32 characters. Keep `.env` out of Git and never place backend secrets in `VITE_*` variables.
+- Team authorization is enforced at the API layer. Notifications and operational records are scoped by current team membership.
+- Passwords are bcrypt-hashed; unknown-account logins use dummy hash verification. **Application-level login throttling is not implemented. Configure edge-level rate limiting before public exposure**, shared across backend workers.
+- JWTs expire and logout revocation is stored in SQLite. Revocation rows are not currently pruned. Browser access tokens are held in `sessionStorage`; same-origin script access remains a security consideration.
+- No MFA, external identity federation, password reset, invitation email delivery, or external notification delivery is implemented.
+- The graph is a write projection without an app-facing graph query/export API. Agent sessions are lifecycle records, not autonomous task execution.
+- Approval decisions are records only. Recovery execution remains outside the application.
+- Website monitoring is limited to explicitly registered URL checks. Do not treat it as a general infrastructure monitoring integration.
+- Run a single backend worker for each embedded Relate store. Keep both SQLite and Relate data on persistent storage and back them up together; test restores before relying on them.
+- OpenRouter needs network access and a configured provider key. Free model routing and availability can change. No live-provider availability guarantee is made.
 
-    E1[Evidence: DB Error Logs]:::evidence
-    E2[Evidence: Deploy Timing]:::evidence
-    INC -->|HAS_EVIDENCE| E1
-    INC -->|HAS_EVIDENCE| E2
-    E1 -->|COLLECTED_BY| A2[Agent: Investigation]:::agent
-    E2 -->|COLLECTED_BY| A2
+**Release recommendation:** suitable for a hackathon demo with the limitations above. Complete deployment-specific startup, backup/restore, HTTPS, ingress, and edge rate-limit checks before public production use.
 
-    RC[Root Cause: DB Connection Pool Exhaustion]:::rootcause
-    E1 -->|SUPPORTS| RC
-    DEP -->|INDICATES| RC
-    RC -->|IDENTIFIED_BY| A3[Agent: Root Cause Analysis]:::agent
-    INC -->|HAS_ROOT_CAUSE| RC
+## Local development setup (Windows PowerShell)
 
-    RES[Resolution: Restart DB + Scale Pool]:::resolution
-    RES -->|RECOMMENDED_BY| A4[Agent: Resolution]:::agent
-    RES -->|RESOLVES| INC
-
-    LESSON[Lesson: Pre-warm connection pools after deploy]:::lesson
-    LESSON -->|LEARNED_FROM| INC
-    LESSON -->|APPLIES_TO| S1
-
-    PREV[Incident: Prior DB Outage]:::incident
-    PREV -->|SIMILAR_TO| INC
-    PREV_RES[Resolution: Scale Pool]:::resolution
-    PREV_RES -->|RESOLVES| PREV
-
-    classDef service fill:#e3f2fd,stroke:#1565c0
-    classDef incident fill:#ffebee,stroke:#c62828
-    classDef alert fill:#fff3e0,stroke:#ef6c00
-    classDef deployment fill:#e8f5e9,stroke:#2e7d32
-    classDef evidence fill:#f3e5f5,stroke:#7b1fa2
-    classDef rootcause fill:#ffebee,stroke:#c62828
-    classDef resolution fill:#e8f5e9,stroke:#2e7d32
-    classDef lesson fill:#e1f5e1,stroke:#1b5e20
-    classDef agent fill:#bbdefb,stroke:#0d47a1
-```
-
----
-
-## 7. Technology Stack
-
-| Layer | Technology | Purpose |
-|---|---|---|
-| Backend API | Python + FastAPI | Incident ingestion, orchestration, agent execution, approval gateway |
-| Graph memory | Relate (`relate-db` Python package, v1.5.0) | Persistent, connected graph; Cypher 25 via `db.execute(cypher, parameters)` |
-| AI model access | OpenRouter (free model, planned) | LLM inference for all agents |
-| Application DB | SQLite (implemented M2) | Structured incident records, audit logs, GraphSyncOutbox, idempotency keys |
-| Frontend | React + TypeScript + Vite (planned) | Enterprise incident response dashboard |
-| Testing | Pytest + frontend tools | Backend unit/integration tests; frontend component/E2E tests |
-| Version control | Git + GitHub | Source control and CI |
-
----
-
-## 8. Current Implementation Status
-
-### ✅ M1 — Relate Integration Spike (COMPLETE)
-
-**Objective:** Prove IncidentForce can connect to Relate, create graph entities, query relationships, persist data, close the database, and reopen it successfully.
-
-**Verified results:**
-- `relate-db==1.5.0` installed via `pip install relate-db`.
-- Persistent graph store (`./data/incidentforce.rl`) opens successfully.
-- Nodes and relationships written via Cypher 25 (`CREATE`, `MERGE`).
-- Cypher queries return expected results (e.g., Incident → AFFECTS → Service, Evidence → SUPPORTS → Incident).
-- Closing and reopening the store preserves all nodes and relationships.
-- Idempotent writes (`MERGE` on `fingerprint`) do not create duplicate entities.
-- Independent graph inspection via `inspect_graph.py` works.
-- **7/7 pytest tests pass.**
-
-**Files implemented:**
-- `backend/app/graph/relate_client.py` — Single thread-bound `relate.connect()` wrapper.
-- `backend/app/graph/relate_repository.py` — Domain graph operations with conflict retry.
-- `backend/tests/test_relate_connection.py` — Connect, create, query, close, thread-bound tests.
-- `backend/tests/test_relate_persistence.py` — Close/reopen persistence, idempotent MERGE tests.
-- `backend/scripts/relate_spike.py` — End-to-end M1 demonstration script.
-- `backend/scripts/inspect_graph.py` — Independent graph inspection script.
-- `backend/requirements.txt` — Pinned dependencies.
-
-### ✅ M2 — SQLite Application Layer & Ingestion (COMPLETE)
-
-**Objective:** Implement operational persistence (SQLite) and incident ingestion/detection with duplicate detection, synchronized to Relate via a dedicated graph-writer thread.
-
-**Verified results:**
-- SQLite schema: incidents, services, incident events, GraphSyncOutbox, idempotency keys.
-- FastAPI endpoints: `POST /api/v1/incidents`, `GET /api/v1/incidents`, `GET /api/v1/incidents/{id}`, `GET /api/v1/incidents/{id}/events`, `PATCH /api/v1/incidents/{id}/status`.
-- Incident fingerprint/hash for duplicate detection (new → `201`; duplicate → `200` returning existing incident).
-- Lifecycle status transitions with validation.
-- Audit logging of incident creation and status changes.
-- GraphSyncOutbox for reliable SQLite → Relate synchronization (create_node, create_edge, create_alert).
-- Dedicated graph-writer thread owning the single thread-bound Relate connection; API threads submit graph-sync work via queue/Future, avoiding WrongThread.
-- FastAPI lifespan starts/stops the graph writer and recovers pending outbox events on startup.
-- **64/64 pytest tests pass.**
-- MVP scenario script: `python backend/scripts/run_mvp_scenario.py` — all 13 steps pass.
-
-**Files implemented:**
-- `backend/app/graph/manager.py` — Dedicated graph-writer thread + serialized work queue owning the Relate connection.
-- `backend/app/graph/relate_client.py` — Single thread-bound `relate.connect()` wrapper (M1, unchanged).
-- `backend/app/graph/relate_repository.py` — Domain graph operations with conflict retry (M1, unchanged).
-- `backend/app/services/graph_sync.py` — SQLite→Relate outbox processing submitted to the writer thread.
-- `backend/app/services/ingestion.py` — Incident creation, fingerprinting, duplicate detection, GraphSyncOutbox record creation.
-- `backend/app/api/incidents.py` — FastAPI incident routes with lifecycle validation and 201/200 semantics.
-- `backend/app/main.py` — FastAPI app with lifespan that starts/stops the graph writer.
-- `backend/app/database.py` — SQLite engine, session, and table creation.
-- `backend/app/models.py` — SQLAlchemy models (Incident, Service, IncidentEvent, GraphSyncOutbox, IdempotencyKey, Alert).
-- `backend/app/schemas.py` — Pydantic v2 schemas.
-- `backend/tests/test_incidents.py` — Incident API route tests.
-- `backend/tests/test_graph_sync.py` — Graph sync tests via the writer thread.
-- `backend/tests/test_incident_api_graph_sync.py` — Integration test: real lifespan + POST /api/v1/incidents → Relate AFFECTS edge.
-- `backend/tests/test_relate_connection.py` — Relate connect/create/query/close/thread-bound tests (M1).
-- `backend/tests/test_relate_persistence.py` — Relate close/reopen persistence, idempotent MERGE tests (M1).
-- `backend/scripts/run_mvp_scenario.py` — M2 MVP demonstration script.
-- `backend/requirements.txt` — Pinned dependencies.
-
-### ✅ M3 — Agent Session Management (COMPLETE)
-
-**Objective:** Implement generic session lifecycle management for all IncidentForce agents with validated transitions, append-only logs, and reporting.
-
-**Verified results:**
-- Generic `AgentSession` and `AgentSessionLog` SQLAlchemy models with cascade configuration.
-- Validated state machine: `created → running → paused ↔ running → stopped | completed | failed` with terminal state protection (`stopped`, `completed`, `failed` are terminal).
-- Five supported agent types: `triage`, `investigation`, `rca`, `resolution`, `communication` — validated on creation.
-- FastAPI endpoints (11 routes): session creation, listing, retrieval, 6 lifecycle transitions, session logs, and report generation.
-- Append-only `AgentSessionLog` entries with actor attribution stored in `log_metadata` (no schema migration required).
-- Session reports with timezone-safe duration calculation, log count, and typed `AgentSessionLogRead` event history.
-- Failure transition validation occurs **before** modifying `error_message` — invalid transitions leave no partial state.
-- SQLite-only persistence (M3 does not create a separate Relate connection, graph writer, or independent graph sync).
-- **58/58 dedicated session tests passing** (34 original + 24 new targeted tests covering duration, validation, actor attribution, retention, typed responses).
-- **122/122 total backend tests passing** (M1 + M2 + M3).
-
-**Files implemented:**
-- `backend/app/models.py` — Added `AgentSession`, `AgentSessionLog`, `VALID_SESSION_STATUSES`, `SESSION_TRANSITIONS`, `TERMINAL_STATUSES`.
-- `backend/app/schemas.py` — Added `AgentSessionBase`, `AgentSessionCreate`, `AgentSessionRead`, `AgentSessionLogRead`, `AgentSessionReport`, `AGENT_TYPES`, `VALID_SESSION_STATUSES`.
-- `backend/app/services/session_service.py` — Core service: `create_session`, `get_session`, `list_sessions`, `start_session`, `pause_session`, `resume_session`, `stop_session`, `complete_session`, `fail_session`, `get_session_logs`, `get_session_report`, internal helpers (`_validate_transition`, `_transition_session`, `_add_log`, `_get_session_or_raise`).
-- `backend/app/api/sessions.py` — 11 FastAPI routes with `ErrorResponse` mapping.
-- `backend/tests/test_sessions.py` — 58 tests: model, service lifecycle, list/report, API, plus new targeted test classes for timezone-safe duration, failure transition validation, agent type validation, actor attribution, log retention, typed responses, report schema, existing lifecycle behavior.
-- `backend/app/main.py` — Updated lifespan docstring and session router inclusion.
-- `M3_REPORT.md` — Detailed milestone completion report.
-
----
-
-## 9. Prerequisites
-
-- **Python 3.11+**
-- **pip** (Python package manager)
-- **Node.js** (for the React frontend)
-- **Git** (version control)
-
-No cloud accounts or external infrastructure are required for M1. The Relate graph store is a local `.rl` file.
-
----
-
-## 10. Installation & Setup
-
-### 1. Clone the repository
-
-```bash
-git clone <repository-url>
-cd IncidentForce
-```
-
-### 2. Create and activate a virtual environment
-
-```bash
-# Create virtual environment
-python -m venv .venv
-
-# Activate (Windows PowerShell)
-.venv\Scripts\Activate.ps1
-
-# Activate (Windows cmd)
-.venv\Scripts\activate.bat
-
-# Activate (macOS/Linux)
-source .venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
-python -m pip install -r backend/requirements.txt
-python -m pip install -e .
-```
-
-The requirements file installs the backend, test, CLI, and MCP dependencies. The editable install registers the `incidentforce` and `incidentforce-mcp` commands in the active environment.
-
-### 4. Configure environment variables
-
-Copy the example file and fill in your values:
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` with your settings (never commit actual secrets):
-
-```
-OPENROUTER_API_KEY=your-openrouter-api-key-here
-OPENROUTER_MODEL=openrouter/free
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_TIMEOUT=30
-INCIDENTFORCE_RELATE_STORE=./data/incidentforce.rl
-SQLITE_DB_PATH=./data/incidentforce.db
-INCIDENTFORCE_SECRET_KEY=<generate-a-private-secret>
-INCIDENTFORCE_ACCESS_TOKEN_MINUTES=480
-INCIDENTFORCE_CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
-```
-
-The application starts without an OpenRouter key. AI requests return a clear configuration error until `OPENROUTER_API_KEY` is set. The model, API base URL, and timeout are optional and default to the values shown above. The key is read only by the backend and must never be placed in frontend environment variables. Generate the JWT secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`; keep `.env` private and out of Git. The Relate SDK uses its default full durability mode; there is no runtime `RELATE_DURABILITY_MODE` setting.
-
-### 5. Verify installation
-
-```bash
-python -c "import relate; print(relate.__version__)"
-```
-
-Expected output: `1.5.0`
-
----
-
-## 11. Running the Relate Integration Spike
-
-### Run the M1 spike script
-
-The spike creates sample Service, Incident, and Evidence entities; links them with `AFFECTS` and `SUPPORTS` relationships; queries the graph; closes and reopens the persistent store; verifies data survives; and tests idempotent `MERGE` writes.
-
-```bash
-# From the project root, with the virtual environment activated
-python backend/scripts/relate_spike.py
-```
-
-**Expected output:**
-```
-=== IncidentForce M1 Relate Spike ===
-Store path: ./data/incidentforce.rl
-
--- Creating Service, Incident, Evidence nodes --
-Nodes created.
-
--- Creating relationships --
-Relationships created.
-
--- Cypher query: Incident AFFECTS Service --
-  INC-001 AFFECTS Payment (impact=high)
-
--- Cypher query: Evidence SUPPORTS Incident --
-  E-001 SUPPORTS INC-001 (strength=strong)
-
--- Closing and reopening the persistent store --
-Connection closed.
-After reopen, Incident INC-001 affects: ['Orders', 'Payment']
-Evidence SUPPORTS relationship survived reopen.
-
--- Idempotent MERGE test --
-MERGE count after 2 writes: 1 (expected 1)
-
-=== M1 Relate Spike: ALL CHECKS PASSED ===
-```
-
-### Run the test suite
-
-```bash
-pytest backend/tests/ -v
-```
-
-**Expected output:** 122/122 tests pass (M1 Relate + M2 SQLite/ingestion/graph sync + M3 Session Management).
-
-### Run the M2 MVP scenario
-
-```bash
-# From the project root, with the virtual environment activated
-python backend/scripts/run_mvp_scenario.py
-```
-
-The scenario submits an incident through the real `POST /api/v1/incidents` API, verifies duplicate detection (201/200), lifecycle transitions, SQLite persistence, and Relate graph synchronization (Incident → AFFECTS → Service) through the dedicated graph-writer thread — all 13 steps pass.
-
-### Inspect the graph independently
-
-The persistent store is at `./data/incidentforce.rl`. Judges/evaluators can inspect it **without running the FastAPI application**.
-
-#### Option A: Python API (no CLI required)
-
-```python
-import relate
-
-db = relate.connect("./data/incidentforce.rl")
-
-# All nodes
-for row in db.execute("MATCH (n) RETURN labels(n) AS labels, n.id AS id LIMIT 25"):
-    print(row)
-
-# All relationships
-for row in db.execute("MATCH (a)-[r]->(b) RETURN type(r) AS type, a.id AS src, b.id AS dst LIMIT 25"):
-    print(row)
-
-# Incident AFFECTS Service
-for row in db.execute("MATCH (i:Incident)-[r:AFFECTS]->(s:Service) RETURN i.id, s.name, r.impact_level"):
-    print(row)
-
-db.close()
-```
-
-Or use the provided inspection script:
-
-```bash
-python backend/scripts/inspect_graph.py
-```
-
-#### Option B: Relate CLI (must be installed separately)
-
-The `relate` CLI is a separate binary, not part of the `relate-db` Python package. Install per [relatedb.ai docs](https://relatedb.ai/docs/get-started/install/):
-
-```bash
-# macOS/Linux
-curl -sSfL https://relatedb.ai/install.sh | bash
-
-# Windows (PowerShell)
-irm https://relatedb.ai/install.ps1 | iex
-```
-
-Then inspect the store:
-
-```bash
-# Read-only inspection (all nodes)
-relate --database ./data/incidentforce.rl --read-only --mode json "MATCH (n) RETURN n LIMIT 25"
-
-# Incident → Service relationships
-relate --database ./data/incidentforce.rl --read-only "MATCH (i:Incident)-[:AFFECTS]->(s:Service) RETURN i.id, s.name"
-
-# Evidence → Incident relationships
-relate --database ./data/incidentforce.rl --read-only "MATCH (e:Evidence)-[:SUPPORTS]->(i:Incident) RETURN e.id, i.id"
-```
-
-> **Important:** A `.rl` file cannot be opened read-only while the FastAPI backend holds the write lock. Either stop the backend first, use a directory store, or query via the Python API while the backend is running.
-
----
-
-## 12. Example Graph Queries
-
-All queries use parameter binding (`$name`) — never string interpolation — per `relate-db` best practice.
-
-### Incident investigation
-
-```cypher
-MATCH (i:Incident {id: $id})-[:HAS_EVIDENCE]->(e:Evidence)-[:COLLECTED_BY]->(a:Agent)
-RETURN e, a ORDER BY e.timestamp
-```
-
-### Service dependency traversal (blast radius)
-
-```cypher
-MATCH (s:Service {name: $name})-[:DEPENDS_ON*]->(dep:Service)
-RETURN dep
-```
-
-### Historical incident retrieval
-
-```cypher
-MATCH (i:Incident {id: $id})-[:SIMILAR_TO]->(prev:Incident)-[:RESOLVES]->(r:Resolution)
-RETURN prev, r
-```
-
-### Root cause correlation
-
-```cypher
-MATCH (e:Evidence)-[:SUPPORTS]->(rc:RootCause)<-[:IDENTIFIED_BY]-(a:Agent)
-RETURN rc, a.confidence
-```
-
-### Resolution recommendations
-
-```cypher
-MATCH (cur:Incident {id: $id})-[:SIMILAR_TO]->(prev:Incident)<-[:RESOLVES]-(r:Resolution)
-WHERE r.status = 'executed'
-RETURN r
-```
-
-### Knowledge accumulation
-
-```cypher
-MATCH (i:Incident {id: $id})<-[:LEARNED_FROM]-(l:Lesson)-[:APPLIES_TO]->(s:Service)
-RETURN l, s
-```
-
-### Duplicate-incident upsert (idempotent)
-
-```cypher
-MERGE (i:Incident {fingerprint: $fingerprint})
-ON CREATE SET i.id = $id, i.title = $title, i.detected_at = $detected_at
-ON MATCH SET i.updated_at = $updated_at
-RETURN i
-```
-
----
-
-## 13. Project Roadmap
-
-| Milestone | Objective | Status |
-|---|---|---|
-| M1 | Relate Integration | Complete |
-| M2 | SQLite Application Layer & Incident Ingestion | Complete |
-| M3 | Agent Session Management | Complete |
-| M4 | Agent Capability Registry | Complete |
-| M5 | Website Monitoring Agent | Complete |
-| M6 | Dashboard Redesign around Agents and Sessions | Complete |
-| M7 | OpenRouter AI Integration | Implemented (advisory assistant) |
-| M8 | CLI and MCP Integration | Implemented |
-| M9 | Team Collaboration, Permissions, Reports and Notifications | Implemented; final MCP regression environment check pending |
-| M10 | Final Testing, Security and Deployment | Planned |
-
-See `DEVELOPMENT_ROADMAP.md` for detailed milestone specifications, acceptance criteria, and git checkpoint strategy.
-
----
-
-## 14. Safety & Human Approval Principles
-
-- **No agent executes sensitive actions without explicit human approval.** Approval state is stored in SQLite with approver identity, timestamp, and rationale (audit log).
-- **Recovery actions are simulated in the MVP.** No real infrastructure is modified.
-- **Graph storage does not automatically solve concurrency.** Relate persists knowledge; SQLite + the orchestrator handle concurrency, locking, task ownership, and coordination.
-- **Single writer per Relate store.** The FastAPI process is the sole writer; all agent graph writes are serialized through `RelateRepository`.
-- **Write-write conflicts are retried** with bounded exponential backoff; Relate does not auto-retry.
-- **Idempotency keys** prevent duplicate graph nodes/edges and conflicting actions.
-- **Secrets are loaded from environment variables only.** Never logged; never committed to the repository.
-
----
-
-## 15. Hackathon Information
-
-### MVP Demonstration Scenario
-
-The planned hackathon demonstration uses a simulated e-commerce environment:
-
-1. **Payment Service** experiences a database-related failure.
-2. **Orders Service** depends on Payment Service.
-3. A recent **deployment** is available as evidence.
-4. The system detects and creates an incident.
-5. Five agents investigate and collaborate through shared Relate graph memory.
-6. Relate connects the incident, services, deployment, evidence, previous incidents, and resolutions.
-7. The RCA agent identifies a likely root cause.
-8. The Resolution agent recommends a recovery.
-9. A human approves the simulated recovery.
-10. The system generates a final incident report and stores lessons in Relate.
-
-**The demonstration must visibly prove that Relate is being used as persistent, connected graph memory.** Judges can inspect the stored graph directly via the Python API or `relate` CLI.
-
-### For Judges: Inspecting the Persistent Graph
-
-The graph store is a local file at `./data/incidentforce.rl` (created by running the spike script). You can inspect it without the application running:
-
-**Via Python:**
-```python
-import relate
-db = relate.connect("./data/incidentforce.rl")
-rows = db.execute("MATCH (n) RETURN n LIMIT 25")
-for row in rows:
-    print(row)
-db.close()
-```
-
-**Via CLI** (if `relate` binary is installed):
-```bash
-relate --database ./data/incidentforce.rl --read-only "MATCH (n) RETURN n LIMIT 25"
-```
-
-### Documentation
-
-| Document | Location | Purpose |
-|---|---|---|
-| Project Specification | `PROJECT_SPEC.md` | Complete product specification |
-| System Architecture | `ARCHITECTURE.md` | Component responsibilities, Mermaid diagrams |
-| Graph Schema | `GRAPH_SCHEMA.md` | Relate entities, relationships, Cypher patterns |
-| Agent Design | `AGENT_DESIGN.md` | Five agent roles, inputs, outputs, collaboration |
-| Development Roadmap | `DEVELOPMENT_ROADMAP.md` | Ordered implementation milestones |
-| Technical Decisions | `TECHNICAL_DECISIONS.md` | Technology choices, trade-offs, risks |
-| M1 Relate Report | `M1_RELATE_REPORT.md` | M1 spike results and verified behaviors |
-| Folder Structure | `FOLDER_STRUCTURE.md` | Proposed repository layout |
-
----
-
-## M10. Hackathon Demo and Deployment
-
-### Backend
-
-Run from the repository root with the project virtual environment active. Copy `.env.example` to `.env`, replace the JWT placeholder with a private generated value, and add an OpenRouter key only if AI calls are part of the demo.
+From a fresh checkout:
 
 ```powershell
+git clone https://github.com/AbarnaaSree/IncidentForce.git
+Set-Location IncidentForce
+py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r backend/requirements.txt
 python -m pip install -e .
 Copy-Item .env.example .env
+```
+
+Edit `.env` and set a private signing key. Generate one with:
+
+```powershell
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-Set the generated value as `INCIDENTFORCE_SECRET_KEY` in `.env`. Keep `SQLITE_DB_PATH` and `INCIDENTFORCE_RELATE_STORE` on persistent local storage. The backend applies Alembic migrations to the configured SQLite database during startup. To run the same upgrade explicitly, with `.env` loaded first:
+Set the optional OpenRouter key on the backend only if you want to use AI chat/investigation. The checked-in `.env.example` uses placeholders, not working credentials.
+
+Start the backend from the repository root. Startup applies Alembic migrations before serving:
+
+```powershell
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --workers 1 --env-file .env
+```
+
+If you need to run migrations explicitly before startup:
 
 ```powershell
 python -c "from dotenv import load_dotenv; load_dotenv(); from backend.app.migrations import upgrade_database; upgrade_database()"
-python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --workers 1 --env-file .env
 ```
 
-Use one backend process and one Uvicorn worker for a given Relate store; Relate is embedded and has a single-writer lock. The public health endpoint is `GET /health`. The first account registered becomes the initial owner, so perform bootstrap only over a trusted network. Back login and bootstrap with edge-level rate limiting.
+The first owner can then be registered at the sign-in screen while the database has no users. Backend health is at `http://127.0.0.1:8000/health`; interactive API docs are at `http://127.0.0.1:8000/docs`.
 
-### Frontend and CORS
-
-Build the existing Vite frontend and host `frontend/dist`. For a same-origin deployment, reverse proxy `/api/*` and `/health` to the backend and leave `VITE_API_BASE` empty. For separate origins, set `VITE_API_BASE` before building and configure the backend `INCIDENTFORCE_CORS_ORIGINS` as a comma-separated list of exact frontend origins; wildcard origins are rejected.
+In another PowerShell window:
 
 ```powershell
-cd frontend
+Set-Location IncidentForce\frontend
 npm ci
-npx tsc -b
-npm run build
+npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-Never put `OPENROUTER_API_KEY`, `INCIDENTFORCE_SECRET_KEY`, or backend tokens in `VITE_*` variables or frontend assets. For local development, run `npm run dev`; Vite proxies `/api` and `/health` to `127.0.0.1:8000`.
+Open `http://127.0.0.1:5173`. The Vite development server proxies `/api` and `/health` to the local backend. To build static frontend assets, run `npx tsc -b` and `npm run build` from `frontend`; output is written to `frontend/dist`.
 
-### Operations and deployment limits
+## Environment configuration
 
-- Set `OPENROUTER_API_KEY` only in the backend environment. AI endpoints are advisory and return errors when the provider is unavailable or unconfigured.
-- Set `INCIDENTFORCE_RELATE_STORE` to the persistent `.rl` path. `RELATE_STORE_PATH` remains a supported legacy alias. Relate uses its SDK's default full durability behavior.
-- Configure a reverse proxy or API gateway to rate-limit login, registration/bootstrap, and invitation acceptance. Limits must apply across workers; the application has no login throttle.
-- Back up both SQLite and Relate data. Stop the backend cleanly before copying the SQLite database and Relate store so committed state is flushed. Store backups outside the web root, restrict access, and periodically test restoration.
-- Use HTTPS, restrict network access to the API, protect `.env`, rotate signing/provider credentials, and monitor disk space and `/health`.
-- There is no Docker configuration. This deployment uses the existing single-process Python service and static Vite output; keeping the embedded Relate writer in one process avoids adding an unnecessary container coordinator.
+| Variable | Required? | Default / use |
+|---|---|---|
+| `INCIDENTFORCE_SECRET_KEY` | Yes for authentication | Private HS256 signing secret, minimum 32 characters. |
+| `SQLITE_DB_PATH` | No | `./data/incidentforce.db`; persistent operational SQLite database. |
+| `INCIDENTFORCE_RELATE_STORE` | No | `./data/incidentforce.rl`; persistent graph store. Legacy `RELATE_STORE_PATH` is also accepted. |
+| `INCIDENTFORCE_ACCESS_TOKEN_MINUTES` | No | `480`; valid range 5–1440. |
+| `INCIDENTFORCE_CORS_ORIGINS` | No | Local Vite origins; set exact comma-separated origins for cross-origin hosting. `*` is rejected. |
+| `OPENROUTER_API_KEY` | No | Backend-only credential; required only when calling AI endpoints. |
+| `OPENROUTER_MODEL` | No | `openrouter/free`; select the model/route used by OpenRouter. |
+| `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1`. |
+| `OPENROUTER_TIMEOUT` | No | `30` seconds; accepted values range from 1 to 180 seconds. |
+| `INCIDENTFORCE_API_URL` | No | `http://localhost:8000`; CLI/MCP backend origin. |
+| `INCIDENTFORCE_TIMEOUT` | No | `20` seconds; CLI/MCP HTTP timeout. |
+| `INCIDENTFORCE_API_TOKEN` | For protected CLI/MCP calls | Bearer token for an existing account. Keep it private. |
+| `INCIDENTFORCE_TEAM_ID` | For team-scoped CLI/MCP calls | Team ID the authenticated user belongs to. |
 
-See [backend/M10_REPORT.md](backend/M10_REPORT.md) for verification, security review, and known limitations.
+`.env.example` lists these values with placeholders and safe local defaults. Never commit `.env` or expose backend credentials through frontend build variables.
 
----
+## Repository structure
 
-## License
+```text
+backend/
+  app/
+    api/                 FastAPI routes: auth, incidents, sessions, websites, AI, governance
+    graph/               Relate client, repository, and writer manager
+    services/             Ingestion, authorization, monitoring, AI, sessions, graph outbox
+    alembic/              Migration environment and revisions
+  incidentforce/          Shared HTTP client, CLI, and stdio MCP tools
+  tests/                  Backend unit and API regression tests
+  M5_REPORT.md … M10_REPORT.md
+frontend/
+  src/api/                Typed HTTP API client
+  src/components/         Shared UI components
+  src/pages/              Workspace and authentication routes
+M1_RELATE_REPORT.md
+M2_REPORT.md
+M3_REPORT.md
+M6_REPORT.md
+pyproject.toml             Editable package and CLI/MCP entry points
+```
 
-Apache-2.0
+## Deployment considerations
 
----
+The repository does not include Docker configuration. A single-process host deployment is the minimal supported shape for the embedded Relate writer. Set production database/store paths on persistent restricted storage; configure exact CORS origins or same-origin reverse proxying; terminate HTTPS at a trusted ingress; and apply shared edge rate limits to login, registration/bootstrap, and invitation acceptance.
 
-*IncidentForce — built for autonomous, graph-powered incident response.*
+The application runs migrations at startup. Back up the SQLite database and Relate store together before upgrades, stop cleanly for consistent backups, and test restore procedures. The public `/health` route is a basic service signal, not a full provider readiness check. Read [backend/M10_REPORT.md](backend/M10_REPORT.md) before deployment for the detailed security and operations review.
+
+## Future roadmap
+
+These are potential follow-ups, not current capabilities:
+
+- Dedicated service accounts and credentials for monitoring-system ingestion.
+- Additional observability integrations and richer incident evidence connectors.
+- A permission-checked, read-only graph query API and graph-backed investigation context.
+- Agent execution workers with explicit capability enforcement and lifecycle integration.
+- Human-approved recovery orchestration, with a separate audited execution service.
+- Application-level rate limiting, MFA/federation, and account recovery flows.
+- Automated invitation and notification delivery.
+- Browser-driven end-to-end and responsive visual test coverage.
+
+## License and acknowledgements
+
+No root `LICENSE` file is present in this checkout, so this repository does not currently declare a project license. Confirm licensing before redistributing or reusing the project. IncidentForce uses Relate, OpenRouter-compatible APIs, and the listed Python/JavaScript dependencies; see their respective project terms.

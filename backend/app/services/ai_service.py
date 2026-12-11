@@ -24,6 +24,7 @@ DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_TIMEOUT = 30.0
 MAX_PROVIDER_RESPONSE_CHARS = 100_000
 MAX_CHAT_RESPONSE_CHARS = 12_000
+INVESTIGATION_ATTEMPTS = 2
 
 CHAT_SYSTEM_PROMPT = """You are IncidentForce, an incident-response assistant for SRE and operations teams.
 Give useful general incident-response guidance and use only the supplied IncidentForce records when discussing a specific incident. Distinguish confirmed facts from hypotheses and explain uncertainty. Cite evidence record IDs when using database context. If evidence is absent or incomplete, say so instead of filling gaps.
@@ -237,48 +238,134 @@ class AIService:
 
     def investigate(self, incident_context: dict[str, Any], output_schema: type) -> tuple[Any, Completion]:
         evidence = json.dumps(incident_context, ensure_ascii=False, separators=(",", ":"), default=str)
-        completion = self.complete([
+        schema = json.dumps(output_schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
+        messages = [
             {"role": "system", "content": INVESTIGATION_SYSTEM_PROMPT},
             {"role": "user", "content": (
-                "Investigate this incident. Return JSON only, with keys: summary, confirmed_facts "
-                "(items: fact, evidence_refs), root_cause_hypotheses (items: hypothesis, rationale, "
-                "evidence_refs, confidence), supporting_evidence (items: reference_id, source, detail), "
-                "recommended_investigation_steps and recommended_recovery_actions (items: recommendation, "
-                "rationale, evidence_refs), confidence, limitations. Each evidence_refs value must be an "
-                "exact record ID included below. Do not recommend ungrounded actions.\n\n"
+                "Return exactly one JSON object matching this JSON Schema. Include every required field, "
+                "use the specified JSON types, and do not add fields. Empty arrays are appropriate when "
+                "the supplied records do not support a finding. Each evidence_refs and reference_id must "
+                "be copied exactly from an id in the supplied context. Never make up citations. Keep "
+                "confirmed_facts limited to directly observed facts; put possible explanations only in "
+                "root_cause_hypotheses. Recovery actions are suggestions for human review only. Do not "
+                "include markdown fences or prose outside the JSON object.\n\n"
+                "Required shape:\n"
+                '{"summary":"string","confirmed_facts":[{"fact":"string","evidence_refs":["record-id"]}],'
+                '"root_cause_hypotheses":[{"hypothesis":"string","rationale":"string",'
+                '"evidence_refs":["record-id"],"confidence":0.0}],'
+                '"supporting_evidence":[{"reference_id":"record-id","source":"string","detail":"string"}],'
+                '"recommended_investigation_steps":[{"recommendation":"string","rationale":"string",'
+                '"evidence_refs":["record-id"]}],"recommended_recovery_actions":[],"confidence":0.0,'
+                '"limitations":["string"]}\n\n'
+                "JSON Schema:\n" + schema + "\n\n"
                 "<incidentforce_context_untrusted_json>\n" + evidence + "\n</incidentforce_context_untrusted_json>"
             )},
-        ])
-        try:
-            draft = output_schema.model_validate_json(_extract_json(completion.response))
-        except (ValidationError, ValueError) as exc:
-            raise AIServiceError(
-                "The AI provider returned investigation findings that did not match the required evidence schema.",
-                "ai_invalid_investigation_response",
-                502,
-            ) from exc
-
+        ]
         allowed_ids = incident_context_ids(incident_context)
-        cited_ids = _all_evidence_ids(draft)
-        if not cited_ids.issubset(allowed_ids):
+        for attempt in range(INVESTIGATION_ATTEMPTS):
+            completion = self.complete(messages)
+            try:
+                draft = output_schema.model_validate_json(_extract_json(completion.response))
+            except (ValidationError, ValueError):
+                if attempt + 1 < INVESTIGATION_ATTEMPTS:
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "The previous output did not validate against the supplied JSON Schema. "
+                            "Regenerate the complete response as one valid JSON object. Include every "
+                            "required field with the exact type, and use only evidence IDs in the context."
+                        ),
+                    })
+                    continue
+                raise AIServiceError(
+                    "The AI provider returned investigation findings that did not match the required evidence schema.",
+                    "ai_invalid_investigation_response",
+                    502,
+                )
+
+            cited_ids = _all_evidence_ids(draft)
+            if cited_ids.issubset(allowed_ids):
+                return draft, completion
+            if attempt + 1 < INVESTIGATION_ATTEMPTS:
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "The previous output cited one or more IDs that do not exist in the supplied context. "
+                        "Regenerate the complete JSON object and copy citations only from exact context IDs. "
+                        "If evidence does not support a finding, omit that finding or leave its list empty."
+                    ),
+                })
+                continue
             raise AIServiceError(
                 "The AI provider cited evidence that was not present in the incident context. Please retry.",
                 "ai_ungrounded_investigation_response",
                 502,
             )
-        return draft, completion
+        raise AIServiceError(
+            "The AI provider could not produce valid investigation findings. Please retry.",
+            "ai_invalid_investigation_response",
+            502,
+        )
 
 
 def _extract_json(content: str) -> str:
-    value = content.strip()
+    value = content.lstrip("\ufeff").strip()
     if value.startswith("```"):
-        value = re.sub(r"^```(?:json)?\s*|\s*```$", "", value, flags=re.IGNORECASE).strip()
-    if not value.startswith("{"):
-        start, end = value.find("{"), value.rfind("}")
-        if start < 0 or end < start:
-            raise ValueError("No JSON object found")
-        value = value[start:end + 1]
-    return value
+        fenced = re.match(r"^```[\w-]*\s*(.*?)\s*```", value, flags=re.DOTALL)
+        if not fenced:
+            raise ValueError("Unclosed JSON code fence")
+        value = fenced.group(1).strip()
+
+    start = value.find("{")
+    if start < 0:
+        raise ValueError("No JSON object found")
+    candidate = value[start:]
+    decoder = json.JSONDecoder()
+    try:
+        _parsed, end = decoder.raw_decode(candidate)
+    except json.JSONDecodeError:
+        # Permit a common harmless formatting slip (trailing commas), then parse
+        # exactly one JSON value. Never repair or fill in missing data.
+        candidate = _remove_trailing_commas(candidate)
+        _parsed, end = decoder.raw_decode(candidate)
+    if not isinstance(_parsed, dict):
+        raise ValueError("Investigation response must be a JSON object")
+    return candidate[:end]
+
+
+def _remove_trailing_commas(value: str) -> str:
+    """Remove commas before JSON closing brackets, without editing strings."""
+    result: list[str] = []
+    in_string = False
+    escaped = False
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if in_string:
+            result.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            result.append(char)
+            index += 1
+            continue
+        if char == ",":
+            lookahead = index + 1
+            while lookahead < len(value) and value[lookahead].isspace():
+                lookahead += 1
+            if lookahead < len(value) and value[lookahead] in "}]":
+                index += 1
+                continue
+        result.append(char)
+        index += 1
+    return "".join(result)
 
 
 def _all_evidence_ids(result: Any) -> set[str]:
