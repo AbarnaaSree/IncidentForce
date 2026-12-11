@@ -645,6 +645,7 @@ def _ensure_incident(
         incident_data,
         actor="system",
         fingerprint_override=fingerprint,
+        team_id_override=website.team_id,
     )
 
     incident = created["incident"]
@@ -678,7 +679,15 @@ def process_check_result(
     result: CheckResult,
 ) -> CheckResult:
     """Persist a health check and manage its incident lifecycle."""
+    previous_status = website.status
     check = record_check(website, result, db=db)
+    new_status = "healthy" if result.available else "unhealthy"
+    if website.team_id and previous_status != new_status:
+        from .governance import audit_action, notify_team
+        transition = "reconnected" if result.available else "offline"
+        audit_action(db, team_id=website.team_id, actor_id=None, action=f"website.{transition}", resource_type="website", resource_id=website.id, metadata={"status": new_status})
+        notify_team(db, team_id=website.team_id, kind=f"website_{transition}", title=f"Website {transition}", body=f"{website.name} is {new_status}.", resource_type="website", resource_id=website.id, dedupe_key=f"website:{website.id}:check:{check.id}:{transition}")
+        db.commit()
 
     if result.available:
         # Exclude the current successful check so we can identify

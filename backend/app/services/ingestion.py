@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from ..models import (
     Incident,
     IncidentEvent,
     Service,
+    TeamIdempotencyKey,
 )
 from ..schemas import IncidentCreate
 
@@ -49,8 +50,26 @@ def compute_fingerprint(
 # Idempotency key helpers
 # ---------------------------------------------------------------------------
 
-def check_idempotency_key(db: Session, key: str) -> Optional[Incident]:
+def check_idempotency_key(db: Session, key: str, *, team_id: str | None = None) -> Optional[Incident]:
     """Return the incident associated with an idempotency key, if any."""
+    scoped_team = team_id or db.info.get("team_id")
+    if scoped_team:
+        scoped = db.execute(
+            select(TeamIdempotencyKey.c.incident_id).where(
+                TeamIdempotencyKey.c.team_id == scoped_team,
+                TeamIdempotencyKey.c.key == key,
+            )
+        ).scalar_one_or_none()
+        if scoped is not None:
+            return db.get(Incident, scoped)
+
+        # Read pre-M9 keys for replay compatibility only when their incident
+        # belongs to this team. A key owned by another team is not disclosed.
+        legacy = db.execute(select(IdempotencyKey).where(IdempotencyKey.key == key)).scalar_one_or_none()
+        if legacy is not None and legacy.incident is not None and legacy.incident.team_id == scoped_team:
+            return legacy.incident
+        return None
+
     stmt = select(IdempotencyKey).where(IdempotencyKey.key == key)
     result = db.execute(stmt).scalar_one_or_none()
     if result is None or result.incident is None:
@@ -58,8 +77,12 @@ def check_idempotency_key(db: Session, key: str) -> Optional[Incident]:
     return result.incident
 
 
-def record_idempotency_key(db: Session, key: str, incident_id: str) -> None:
+def record_idempotency_key(db: Session, key: str, incident_id: str, *, team_id: str | None = None) -> None:
     """Record an idempotency key associated with an incident."""
+    scoped_team = team_id or db.info.get("team_id")
+    if scoped_team:
+        db.execute(insert(TeamIdempotencyKey).values(team_id=scoped_team, key=key, incident_id=incident_id))
+        return
     db.add(IdempotencyKey(key=key, incident_id=incident_id))
 
 
@@ -67,9 +90,12 @@ def record_idempotency_key(db: Session, key: str, incident_id: str) -> None:
 # Duplicate detection
 # ---------------------------------------------------------------------------
 
-def detect_duplicate_by_fingerprint(db: Session, fingerprint: str) -> Optional[Incident]:
+def detect_duplicate_by_fingerprint(db: Session, fingerprint: str, *, team_id: str | None = None) -> Optional[Incident]:
     """Return an existing incident with the given fingerprint, if any."""
     stmt = select(Incident).where(Incident.fingerprint == fingerprint)
+    scoped_team = team_id or db.info.get("team_id")
+    if scoped_team:
+        stmt = stmt.where(Incident.team_id == scoped_team)
     return db.execute(stmt).scalar_one_or_none()
 
 
@@ -106,6 +132,7 @@ def create_incident(
     actor: str = "system",
     *,
     fingerprint_override: Optional[str] = None,
+    team_id_override: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create an incident with duplicate detection and graph sync outbox.
 
@@ -125,10 +152,11 @@ def create_incident(
         is_duplicate (bool)
     """
     is_duplicate = False
+    scoped_team_id = team_id_override or db.info.get("team_id")
 
     # 1. Check idempotency key
     if incident_data.idempotency_key:
-        existing = check_idempotency_key(db, incident_data.idempotency_key)
+        existing = check_idempotency_key(db, incident_data.idempotency_key, team_id=scoped_team_id)
         if existing is not None:
             return {
                 "incident": existing,
@@ -147,12 +175,12 @@ def create_incident(
     )
 
     # 3. Check for duplicate by fingerprint
-    existing = detect_duplicate_by_fingerprint(db, fingerprint)
+    existing = detect_duplicate_by_fingerprint(db, fingerprint, team_id=scoped_team_id)
     if existing is not None:
         # Record idempotency key if provided and not already recorded
         if incident_data.idempotency_key:
             try:
-                record_idempotency_key(db, incident_data.idempotency_key, existing.id)
+                record_idempotency_key(db, incident_data.idempotency_key, existing.id, team_id=scoped_team_id)
                 db.commit()
             except IntegrityError:
                 db.rollback()
@@ -179,13 +207,14 @@ def create_incident(
         severity=incident_data.severity,
         priority=incident_data.priority,
         status="detected",
+        team_id=scoped_team_id,
     )
     db.add(incident)
     db.flush()  # Get incident.id without committing
 
     # 6. Record idempotency key
     if incident_data.idempotency_key:
-        record_idempotency_key(db, incident_data.idempotency_key, str(incident.id))
+        record_idempotency_key(db, incident_data.idempotency_key, str(incident.id), team_id=scoped_team_id)
 
     # 7. Create initial event
     log_incident_event(
@@ -266,16 +295,24 @@ def create_incident(
         )
 
     # 9. Commit Incident + outbox atomically
+    from .governance import audit_action, notify_team
+    audit_action(db, team_id=incident.team_id, actor_id=db.info.get("actor_id"), action="incident.created", resource_type="incident", resource_id=str(incident.id))
+    notify_team(db, team_id=incident.team_id, kind="incident_created", title="New incident", body=incident.title, resource_type="incident", resource_id=str(incident.id), dedupe_key=f"incident:{incident.id}:created")
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         # Re-check for duplicate (concurrent submission may have won)
-        existing = detect_duplicate_by_fingerprint(db, fingerprint)
+        # A same-team concurrent submission can be replayed. If the globally
+        # scoped legacy key or fingerprint belongs elsewhere, return a safe
+        # conflict at the API boundary instead of exposing that record.
+        existing = check_idempotency_key(db, incident_data.idempotency_key, team_id=scoped_team_id) if incident_data.idempotency_key else None
+        if existing is None:
+            existing = detect_duplicate_by_fingerprint(db, fingerprint, team_id=scoped_team_id)
         if existing is not None:
             if incident_data.idempotency_key:
                 try:
-                    record_idempotency_key(db, incident_data.idempotency_key, existing.id)
+                    record_idempotency_key(db, incident_data.idempotency_key, existing.id, team_id=scoped_team_id)
                     db.commit()
                 except IntegrityError:
                     db.rollback()

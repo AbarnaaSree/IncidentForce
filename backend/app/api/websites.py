@@ -20,7 +20,7 @@ from sqlalchemy import select, desc
 from sqlalchemy.orm import Session
 
 from .deps import get_db_session
-from ..models import Website, WebsiteCheck
+from ..models import AuditEvent, Website, WebsiteCheck
 from ..schemas import (
     CheckResultRead,
     ErrorResponse,
@@ -110,6 +110,8 @@ def create_website(
         expected_content=website_data.expected_content,
     )
     db.add(website)
+    db.flush()
+    db.add(AuditEvent(team_id=website.team_id, actor_id=db.info.get("actor_id"), action="website.created", resource_type="website", resource_id=website.id))
     db.commit()
     db.refresh(website)
     response.status_code = status.HTTP_201_CREATED
@@ -203,6 +205,7 @@ def update_website(
     if update.expected_content is not None:
         website.expected_content = update.expected_content
 
+    db.add(AuditEvent(team_id=website.team_id, actor_id=db.info.get("actor_id"), action="website.updated", resource_type="website", resource_id=website.id, safe_metadata={"fields": sorted(update.model_dump(exclude_unset=True).keys())}))
     db.commit()
     db.refresh(website)
     return _website_to_read(website)
@@ -222,6 +225,7 @@ def delete_website(
     (``cascade="all, delete-orphan"``).
     """
     website = _get_website_or_404(db, website_id)
+    db.add(AuditEvent(team_id=website.team_id, actor_id=db.info.get("actor_id"), action="website.deleted", resource_type="website", resource_id=website.id))
     db.delete(website)
     db.commit()
     return {"status": "deleted", "id": website_id}
@@ -245,6 +249,9 @@ def check_website_endpoint(
 
     # Capture the ID while the request session is active.
     website_id = website.id
+    db.add(AuditEvent(team_id=website.team_id, actor_id=db.info.get("actor_id"), action="website.manual_check_requested", resource_type="website", resource_id=website_id))
+    db.commit()
+    db.refresh(website)
 
     # Close the request session before performing network activity.
     db.close()

@@ -87,11 +87,10 @@ IncidentForce solves this by:
 The following capabilities are planned and have not yet been implemented:
 
 - Specialized AI agent execution (Triage, Investigation, RCA, Resolution, Communication).
-- CLI and MCP integration.
-- Team collaboration, permissions, reports and notifications.
+- Specialized AI agent execution beyond the existing session lifecycle.
 - End-to-end deployment and production hardening.
 
-The M6 frontend includes the dashboard, incident and session operations, website monitoring controls, report views, and explicit unavailable states for graph inspection and approval actions that lack backend API support. See `M6_REPORT.md` for implementation details and verification limits.
+The M6 frontend includes the dashboard, incident and session operations, website monitoring controls, report views, and honest unavailable states where APIs are not exposed. See `M6_REPORT.md` for implementation details and verification limits.
 
 ### M7 — AI Assistant
 
@@ -110,7 +109,7 @@ incidentforce --help
 incidentforce-mcp
 ```
 
-Configure `INCIDENTFORCE_API_URL` (default `http://localhost:8000`) and optional `INCIDENTFORCE_TIMEOUT` (default 20 seconds, maximum 300). The CLI also accepts global `--api-url`, `--timeout`, and `--json` options. Set environment variables in the shell or MCP client; `.env.example` lists the names. The existing backend does not provide authentication, so use the stdio server only with trusted local MCP clients and a backend whose data is appropriate for that local trust boundary.
+Configure `INCIDENTFORCE_API_URL` (default `http://localhost:8000`) and optional `INCIDENTFORCE_TIMEOUT` (default 20 seconds, maximum 300). The CLI also accepts global `--api-url`, `--timeout`, and `--json` options. After M9, set `INCIDENTFORCE_API_TOKEN` and `INCIDENTFORCE_TEAM_ID` for authenticated operations. Set environment variables in the shell or MCP client; `.env.example` lists the names.
 
 Examples:
 
@@ -139,7 +138,32 @@ For MCP clients, configure the installed entry point as a stdio subprocess. Use 
 }
 ```
 
-The MCP server provides health, incident/event, session/log/report, website/check-history, capability/agent-type, AI chat, and AI investigation tools. Its outputs are bounded. AI results are advisory and do not perform recovery. See [backend/M8_REPORT.md](backend/M8_REPORT.md) for the complete command/tool list, API mappings, security limits, and verification results.
+The MCP server provides health, incident/event, session/log/report, website/check-history, capability/agent-type, AI chat, and AI investigation tools. Its outputs are bounded. AI results are advisory and do not perform recovery. MCP remains read-only and advisory. See [backend/M8_REPORT.md](backend/M8_REPORT.md) for the complete command/tool list, API mappings, security limits, and verification results.
+
+### M9 — Authentication and team governance
+
+The backend now supports first-owner bootstrap, sign-in, expiring bearer tokens, logout revocation, team membership and role management, team-scoped incidents/sessions/websites, approval requests, reports, in-app notifications, and append-only audit records. Existing SQLite data is retained by the additive Alembic migration; unassigned legacy incidents, sessions, and websites are associated with the first owner’s workspace on bootstrap. Relate remains on its existing outbox and dedicated graph-writer architecture.
+
+Set `INCIDENTFORCE_SECRET_KEY` to a random secret of at least 32 characters before starting the service. The application starts without it, but authentication endpoints return a configuration error. `INCIDENTFORCE_ACCESS_TOKEN_MINUTES` defaults to 480 and accepts 5–1440 minutes. Open account creation is limited to the initial owner; subsequent accounts join through a one-time, seven-day team invitation. Invitation tokens are returned to the authorized inviter for manual delivery; no email/SMS/push delivery is implemented.
+
+Roles: Owner can manage the team and review approvals; Admin can manage members and operational resources; Operator can manage permitted operational resources and request approvals; Viewer is read-only with report access. Backend checks enforce team membership and role permissions. Select a team with the `X-IncidentForce-Team` request header. For CLI and MCP, configure `INCIDENTFORCE_API_TOKEN` and `INCIDENTFORCE_TEAM_ID`; MCP still exposes no write or recovery tools.
+
+Example API flow:
+
+```text
+POST /api/v1/auth/register                 # first owner only
+POST /api/v1/auth/login
+GET  /api/v1/auth/me
+POST /api/v1/teams/{team_id}/invitations   # manual one-time invite token
+POST /api/v1/auth/accept-invitation
+POST /api/v1/teams/{team_id}/approvals
+POST /api/v1/teams/{team_id}/approvals/{approval_id}/decision
+GET  /api/v1/teams/{team_id}/reports/operations?export=json|csv
+GET  /api/v1/teams/{team_id}/audit
+GET  /api/v1/notifications
+```
+
+Approval only records a human decision; it does not execute recovery. Reports aggregate current SQLite records. Notifications are stored in SQLite and delivered in-app only. M9 does not add MFA, external identity federation, email delivery, per-user rate limiting, or production secret provisioning. Before deployment, set a strong private signing secret, keep the API behind a trusted network/authenticated ingress, and rotate secrets through deployment configuration. See [backend/M9_REPORT.md](backend/M9_REPORT.md) for implementation details and verified checks.
 
 ---
 
@@ -737,8 +761,8 @@ RETURN i
 | M5 | Website Monitoring Agent | Complete |
 | M6 | Dashboard Redesign around Agents and Sessions | Complete |
 | M7 | OpenRouter AI Integration | Implemented (advisory assistant) |
-| M8 | CLI and MCP Integration | Planned |
-| M9 | Team Collaboration, Permissions, Reports and Notifications | Planned |
+| M8 | CLI and MCP Integration | Implemented |
+| M9 | Team Collaboration, Permissions, Reports and Notifications | Implemented; final MCP regression environment check pending |
 | M10 | Final Testing, Security and Deployment | Planned |
 
 See `DEVELOPMENT_ROADMAP.md` for detailed milestone specifications, acceptance criteria, and git checkpoint strategy.

@@ -55,16 +55,28 @@ class TestModelConstraints:
         with pytest.raises(IntegrityError):
             db_session.commit()
 
-    def test_incident_fingerprint_unique(self, db_session):
+    def test_incident_fingerprint_unique_within_team(self, db_session):
+        from backend.app.models import Team, User
+
+        user = User(email="fingerprint-test@example.com", display_name="Fingerprint", password_hash="unused")
+        db_session.add(user)
+        db_session.flush()
+        team_a = Team(name="Fingerprint A", created_by=user.id)
+        team_b = Team(name="Fingerprint B", created_by=user.id)
+        db_session.add_all([team_a, team_b])
+        db_session.flush()
         svc = Service(id="svc-fp", name="Svc FP", criticality="high")
         db_session.add(svc)
         db_session.commit()
 
-        inc1 = Incident(fingerprint="fp-pk", title="Inc1", source="m", service_id="svc-fp")
-        inc2 = Incident(fingerprint="fp-pk", title="Inc2", source="m", service_id="svc-fp")
+        inc1 = Incident(fingerprint="fp-pk", title="Inc1", source="m", service_id="svc-fp", team_id=team_a.id)
+        cross_team = Incident(fingerprint="fp-pk", title="Inc2", source="m", service_id="svc-fp", team_id=team_b.id)
+        same_team = Incident(fingerprint="fp-pk", title="Inc3", source="m", service_id="svc-fp", team_id=team_a.id)
         db_session.add(inc1)
         db_session.commit()
-        db_session.add(inc2)
+        db_session.add(cross_team)
+        db_session.commit()
+        db_session.add(same_team)
         with pytest.raises(IntegrityError):
             db_session.commit()
 

@@ -145,6 +145,9 @@ def create_session(
     db.add(session)
     db.flush()  # Get session.id without committing
 
+    from .governance import audit_action
+    audit_action(db, team_id=session.team_id, actor_id=db.info.get("actor_id"), action="session.created", resource_type="session", resource_id=session.id)
+
     # Append-only log
     _add_log(
         db,
@@ -250,6 +253,11 @@ def _transition_session(
         },
         actor=actor,
     )
+
+    from .governance import audit_action, notify_team
+    audit_action(db, team_id=session.team_id, actor_id=db.info.get("actor_id"), action=f"session.{new_status}", resource_type="session", resource_id=session.id, metadata={"previous_status": previous_status, "new_status": new_status})
+    if new_status in {"completed", "failed"}:
+        notify_team(db, team_id=session.team_id, kind=f"session_{new_status}", title=f"Agent session {new_status}", body=f"Session '{session.name}' {new_status}.", resource_type="session", resource_id=session.id, dedupe_key=f"session:{session.id}:{new_status}")
 
     db.commit()
     db.refresh(session)

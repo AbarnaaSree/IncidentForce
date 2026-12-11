@@ -12,6 +12,7 @@ dependencies = [
     "python-dotenv>=1.0.1,<2.0.0",
     "typer>=0.16.0,<1.0",
     "mcp==2.3.0",
+"pydantic>=2.12,<3.0",
 ]
 
 [project.scripts]

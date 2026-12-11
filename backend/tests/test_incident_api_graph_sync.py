@@ -17,6 +17,7 @@ import shutil
 
 import pytest
 from fastapi.testclient import TestClient
+from types import SimpleNamespace
 
 # Use a dedicated Relate store for this integration test so production data
 # under ./data/incidentforce.rl is not touched. Read at writer-start time in
@@ -27,6 +28,7 @@ from backend.app.database import SessionLocal  # noqa: E402
 from backend.app.graph.manager import close_relate, get_relate_client, is_relate_ready, submit_graph_work  # noqa: E402
 from backend.app.graph.relate_repository import RelateRepository  # noqa: E402
 from backend.app.main import app  # noqa: E402
+from backend.app.api.auth import current_user, require_operational_write  # noqa: E402
 from backend.app.models import GraphSyncOutbox, Incident  # noqa: E402
 from sqlalchemy import delete, select  # noqa: E402
 
@@ -49,7 +51,16 @@ def _isolate():
     _clean_store()
 
 
-def test_api_incident_creation_triggers_graph_sync_via_lifespan():
+@pytest.fixture
+def graph_sync_test_identity():
+    """Keep this M2 transport test focused on graph sync, not M9 auth policy."""
+    app.dependency_overrides[current_user] = lambda: SimpleNamespace(id="graph-sync-test-user")
+    app.dependency_overrides[require_operational_write] = lambda: None
+    yield
+    app.dependency_overrides.clear()
+
+
+def test_api_incident_creation_triggers_graph_sync_via_lifespan(graph_sync_test_identity):
     """POST /api/v1/incidents via real lifespan syncs to Relate without WrongThread."""
     with TestClient(app) as client:
         # The lifespan started the graph-writer thread and connected Relate on it.

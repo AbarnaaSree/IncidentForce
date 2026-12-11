@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from backend.app.models import (
     Alert,
@@ -13,6 +14,8 @@ from backend.app.models import (
     Incident,
     IncidentEvent,
     Service,
+    Team,
+    User,
 )
 
 
@@ -74,17 +77,23 @@ class TestIncidentModel:
         assert inc.service_id == "payment"
         assert inc.detected_at is not None
 
-    def test_incident_fingerprint_unique(self, db_session):
+    def test_incident_fingerprint_unique_within_team(self, db_session):
+        user = User(email="model-fingerprint@example.com", display_name="Model", password_hash="unused")
+        db_session.add(user)
+        db_session.flush()
+        team = Team(name="Fingerprint team", created_by=user.id)
+        db_session.add(team)
+        db_session.flush()
         svc = Service(id="payment", name="Payment", criticality="high")
         db_session.add(svc)
         db_session.commit()
 
-        inc1 = Incident(fingerprint="fp-dup", title="Inc1", source="m", service_id="payment")
-        inc2 = Incident(fingerprint="fp-dup", title="Inc2", source="m", service_id="payment")
+        inc1 = Incident(fingerprint="fp-dup", title="Inc1", source="m", service_id="payment", team_id=team.id)
+        inc2 = Incident(fingerprint="fp-dup", title="Inc2", source="m", service_id="payment", team_id=team.id)
         db_session.add(inc1)
         db_session.commit()
         db_session.add(inc2)
-        with pytest.raises(Exception):
+        with pytest.raises(IntegrityError):
             db_session.commit()
 
 

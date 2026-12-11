@@ -30,6 +30,8 @@ export default function ReportsPage() {
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+const [operations, setOperations] = useState<Record<string, any> | null>(null);
+const [audit, setAudit] = useState<Array<Record<string, any>>>([]);
 
   useEffect(() => {
     loadData();
@@ -39,10 +41,15 @@ export default function ReportsPage() {
     try {
       setLoading(true);
       // Fetch sessions with reports and incidents to assemble report list
-      const [sessions, incidents] = await Promise.all([
+      const [sessions, incidents, summary] = await Promise.all([
         api.listSessions({ limit: 100 }),
         api.listIncidents({ limit: 100 }),
+        api.operationsReport(localStorage.getItem('incidentforce_team_id') || ''),
       ]);
+      setOperations(summary);
+      if (['owner', 'admin'].includes(localStorage.getItem('incidentforce_role') || '')) {
+        setAudit(await api.auditEvents(localStorage.getItem('incidentforce_team_id') || ''));
+      } else setAudit([]);
 
       const incidentMap = new Map(incidents.map((i: Incident) => [i.id, i.title]));
 
@@ -140,6 +147,9 @@ export default function ReportsPage() {
   return (
     <div className="page-stack">
       <PageHeader title="Session reports" subtitle="Backend session reports with incident context" />
+
+      {operations && <section className="operations-summary" aria-label="Team operational summary"><h2>Team operational summary</h2><p>Backend aggregation from records in the selected team and date range.</p><div>Incidents: <strong>{operations.incidents?.total ?? 0}</strong> · Sessions: <strong>{operations.sessions?.total ?? 0}</strong></div><pre>{JSON.stringify({ incident_status: operations.incidents?.by_status, incident_severity: operations.incidents?.by_severity, session_status: operations.sessions?.by_status }, null, 2)}</pre></section>}
+      {audit.length > 0 && <section className="operations-summary" aria-label="Recent audit activity"><h2>Recent team audit activity</h2>{audit.slice(0, 20).map(item => <div className="audit-row" key={String(item.id)}><strong>{String(item.action)}</strong><span>{String(item.resource_type)} {item.resource_id ? `· ${String(item.resource_id)}` : ''}</span><time>{new Date(String(item.created_at)).toLocaleString()}</time></div>)}</section>}
 
       {error && (
         <div className="bg-[#1e293b] border border-[#dc2626] rounded p-4 mb-6">

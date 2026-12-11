@@ -22,6 +22,8 @@ class ConfigurationError(ValueError):
 class ClientConfig:
     api_url: str = DEFAULT_API_URL
     timeout: float = DEFAULT_TIMEOUT
+    api_token: str | None = None
+    team_id: str | None = None
 
     @classmethod
     def from_env(
@@ -67,4 +69,9 @@ class ClientConfig:
         if not 0 < parsed_timeout <= MAX_TIMEOUT:
             raise ConfigurationError("INCIDENTFORCE_TIMEOUT must be greater than 0 and at most 300 seconds.")
 
-        return cls(api_url=normalized_url, timeout=parsed_timeout)
+        return cls(
+            api_url=normalized_url,
+            timeout=parsed_timeout,
+            api_token=os.getenv("INCIDENTFORCE_API_TOKEN") or None,
+            team_id=os.getenv("INCIDENTFORCE_TEAM_ID") or None,
+        )

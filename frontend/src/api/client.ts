@@ -79,6 +79,10 @@ function request<T>(
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string>),
   };
+  const token = sessionStorage.getItem('incidentforce_access_token');
+  const teamId = localStorage.getItem('incidentforce_team_id');
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (teamId) headers['X-IncidentForce-Team'] = teamId;
 
   return fetch(url, {
     ...options,
@@ -89,6 +93,24 @@ function request<T>(
 export const api = {
   /* Health */
   health: () => fetch(`${API_BASE}/health`).then((response) => handleResponse<HealthStatus>(response)),
+  login: (email: string, password: string) => request<{ access_token: string; team_id?: string }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  register: (email: string, display_name: string, password: string) => request<{ access_token: string; team_id: string }>('/auth/register', { method: 'POST', body: JSON.stringify({ email, display_name, password }) }),
+  currentUser: () => request<{ id: string; email: string; display_name: string; teams: Array<{ id: string; role: string }> }>('/auth/me'),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  listNotifications: (unreadOnly = false) => request<Array<{ id: string; title: string; body: string; is_read: boolean; created_at: string }>>(`/notifications?unread_only=${unreadOnly}`),
+  markNotificationRead: (id: string) => request<void>(`/notifications/${id}/read`, { method: 'POST' }),
+  listApprovals: (teamId: string, status = 'pending') => request<Array<Record<string, unknown>>>(`/teams/${teamId}/approvals?status=${status}`),
+  createApproval: (teamId: string, payload: { action: string; resource_type: string; resource_id: string; reason: string }) => request<Record<string, unknown>>(`/teams/${teamId}/approvals`, { method: 'POST', body: JSON.stringify(payload) }),
+  decideApproval: (teamId: string, id: string, decision: 'approved' | 'rejected', comments?: string) => request<Record<string, unknown>>(`/teams/${teamId}/approvals/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision, comments }) }),
+  operationsReport: (teamId: string) => request<Record<string, unknown>>(`/teams/${teamId}/reports/operations`),
+  auditEvents: (teamId: string) => request<Array<Record<string, unknown>>>(`/teams/${teamId}/audit`),
+  teamMembers: (teamId: string) => request<Array<{ user_id: string; email: string; display_name: string; role: string }>>(`/teams/${teamId}/members`),
+  createTeam: (name: string) => request<{ id: string; name: string; role: string }>('/teams', { method: 'POST', body: JSON.stringify({ name }) }),
+  inviteTeamMember: (teamId: string, email: string, role: string) => request<{ invitation_token: string; email: string; role: string; expires_at: string }>(`/teams/${teamId}/invitations`, { method: 'POST', body: JSON.stringify({ email, role }) }),
+  addTeamMember: (teamId: string, email: string, role: string) => request<{ user_id: string; role: string }>(`/teams/${teamId}/members`, { method: 'POST', body: JSON.stringify({ email, role }) }),
+  acceptInvitation: (token: string, display_name: string, password: string) => request<Record<string, unknown>>('/auth/accept-invitation', { method: 'POST', body: JSON.stringify({ token, display_name, password }) }),
+  updateTeamMember: (teamId: string, userId: string, role: string) => request<Record<string, unknown>>(`/teams/${teamId}/members/${userId}`, { method: 'PATCH', body: JSON.stringify({ role }) }),
+  removeTeamMember: (teamId: string, userId: string) => request<void>(`/teams/${teamId}/members/${userId}`, { method: 'DELETE' }),
 
   /* Incidents */
   listIncidents: (params?: IncidentListParams) => {

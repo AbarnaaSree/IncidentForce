@@ -39,12 +39,17 @@ class IncidentForceClient:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.config = config or ClientConfig.from_env()
+        headers = {"Accept": "application/json"}
+        if self.config.api_token:
+            headers["Authorization"] = f"Bearer {self.config.api_token}"
+        if self.config.team_id:
+            headers["X-IncidentForce-Team"] = self.config.team_id
         self._http = httpx.Client(
             base_url=self.config.api_url,
             timeout=httpx.Timeout(self.config.timeout),
             transport=transport,
             follow_redirects=False,
-            headers={"Accept": "application/json"},
+            headers=headers,
         )
 
     def __enter__(self) -> "IncidentForceClient":

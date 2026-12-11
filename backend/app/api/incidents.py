@@ -281,6 +281,9 @@ def update_incident_status(
     validate_transition(previous_status, new_status)
 
     incident.status = new_status
+    from ..services.governance import audit_action, notify_team
+    audit_action(db, team_id=incident.team_id, actor_id=db.info.get("actor_id"), action="incident.status_changed", resource_type="incident", resource_id=str(incident.id), metadata={"previous_status": previous_status, "new_status": new_status})
+    notify_team(db, team_id=incident.team_id, kind="incident_status_changed", title="Incident status changed", body=f"{incident.title}: {previous_status} → {new_status}", resource_type="incident", resource_id=str(incident.id), dedupe_key=f"incident:{incident.id}:status:{new_status}")
     if new_status == "resolved":
         from datetime import datetime, timezone
         incident.resolved_at = datetime.now(timezone.utc)

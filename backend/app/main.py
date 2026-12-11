@@ -42,7 +42,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
@@ -57,6 +57,9 @@ from .models import Incident, Service
 from . import models  # noqa: F401 ensure all models registered (Website, WebsiteCheck registered here)
 from .services.graph_sync import recover_pending_on_startup
 from .services.website_monitor_scheduler import scheduler as monitor_scheduler
+from .api.auth import router as auth_router, current_user, require_operational_write
+from .api.governance import router as governance_router
+from .migrations import upgrade_database
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +112,7 @@ def _seed_services(db) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    upgrade_database()
     create_db_and_tables()
 
     # Seed reference services
@@ -158,14 +162,19 @@ app.add_middleware(
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=False,
     allow_methods=["*"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-IncidentForce-Team"],
 )
 
-app.include_router(incidents_router.router, prefix="/api/v1")
-app.include_router(sessions_router.router, prefix="/api/v1")
+# All operational APIs now require a valid account; the health endpoint remains public.
+_auth_guard = [Depends(current_user)]
+_operational_guard = [Depends(current_user), Depends(require_operational_write)]
+app.include_router(incidents_router.router, prefix="/api/v1", dependencies=_operational_guard)
+app.include_router(sessions_router.router, prefix="/api/v1", dependencies=_operational_guard)
 app.include_router(capabilities_router.router, prefix="/api/v1")
-app.include_router(ai_router.router, prefix="/api/v1")
-app.include_router(websites_router.router, prefix="/api/v1")
+app.include_router(ai_router.router, prefix="/api/v1", dependencies=_auth_guard)
+app.include_router(websites_router.router, prefix="/api/v1", dependencies=_operational_guard)
+app.include_router(auth_router)
+app.include_router(governance_router)
 
 
 @app.get("/health", tags=["health"])
